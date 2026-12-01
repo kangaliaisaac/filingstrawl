@@ -37,7 +37,8 @@ The work is the retrieval engine underneath, not the chat on top. It fetches fil
   - material events (8-K, 6-K)
   - registration and offerings (S-1, S-3, S-4, 424B, 425)
   - ownership and insiders (Forms 3, 4, 5, 13D, 13G, 13F, 144)
-  - governance and M&A (proxies, SC 13E3, tender offers).
+  - governance and M&A (proxies, SC 13E3, tender offers)
+
   The spec has the exact list. For v0.1 the minimum is 10-K, 10-Q, 8-K, their amendments and the NT notices; the rest follow if time allows. A question about anything else gets an honest "not in the corpus".
 - Chase the best possible ranking. It aims for a measured, explained baseline, with the numbers in the README.
 
