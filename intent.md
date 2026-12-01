@@ -24,15 +24,21 @@ The work is the retrieval engine underneath, not the chat on top. It fetches fil
 - **Retrieval is measured before it is built.** A labelled question set and the metrics (recall@k, precision) are written first, and a change that makes them worse fails CI.
 - **Amendments and late notices are first-class.** The `/A` amendments (restatements) and the NT 10-K and NT 10-Q late-filing notices are fetched, indexed and findable as their own kinds of document.
 - **Near-duplicates collapse.** Boilerplate repeated across years and companies is returned once, with the filings it appears in.
-- **Re-running costs nothing.** Chunks carry a fingerprint, so a filing already indexed is not indexed again.
+- **No repeated indexing.** Chunks carry a fingerprint, so a filing already indexed is not indexed again.
 - **Public data only.** The corpus is what EDGAR publishes. No licensed data and no keys in the repo; the fetcher follows the SEC's access rules.
 - **Functional core, imperative shell.** Ranking, chunking and scoring are pure; network, disk and clock sit at thin edges and are passed in.
 
 ## What it will not do in v0.1
 
 - Give investment advice, or compute financial figures. It finds passages; it does not analyse them.
-- Be a hosted service or a UI. v0.1 is a library with a thin agent; the MCP server and the deployment come in the ship phase. The index is files, in v0.1 and in the deployed container. No database.
-- Cover every filing type. In scope: periodic financials (10-K, 10-Q, 20-F, their amendments and the NT late notices), material events (8-K, 6-K), registration and offerings (S-1, S-3, S-4, 424B, 425), ownership and insiders (Forms 3, 4, 5, 13D, 13G, 13F, 144) and governance and M&A (proxies, SC 13E3, tender offers). The spec has the exact list; a question about anything else gets an honest "not in the corpus".
+- Be a hosted service or a UI. v0.1 is a library with a thin agent; the MCP server and the deployment come after v0.1. The index is files, in v0.1 and in the deployed container. No database.
+- Cover every filing type. In scope: 
+  - periodic financials (10-K, 10-Q, 20-F, their amendments and the NT late notices), 
+  - material events (8-K, 6-K), 
+  - registration and offerings (S-1, S-3, S-4, 424B, 425), 
+  - ownership and insiders (Forms 3, 4, 5, 13D, 13G, 13F, 144) and 
+  - governance and M&A (proxies, SC 13E3, tender offers). 
+The spec has the exact list. For v0.1 the minimum is 10-K, 10-Q, 8-K, their amendments and the NT notices; the rest follow if time allows. A question about anything else gets an honest "not in the corpus".
 - Chase the best possible ranking. It aims for a measured, explained baseline, with the numbers in the README.
 
 ## Done means
@@ -40,6 +46,6 @@ The work is the retrieval engine underneath, not the chat on top. It fetches fil
 A natural-language question returns ranked passages with correct citations; near-duplicate boilerplate is collapsed; and recall@k and precision are reported on a held-out question set and tracked in CI. Along the way:
 
 - the spec and the labelled question set exist before the engine;
-- ingestion works for a handful of real companies, including amendments and late notices;
+- ingestion works for a handful of real companies, for the minimum types above, including amendments and late notices;
 - the `README` carries an example that a test runs, so the text cannot drift from the code;
 - a short write-up says what makes retrieval good and how it was measured.
