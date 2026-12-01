@@ -32,13 +32,13 @@ The work is the retrieval engine underneath, not the chat on top. It fetches fil
 
 - Give investment advice, or compute financial figures. It finds passages; it does not analyse them.
 - Be a hosted service or a UI. v0.1 is a library with a thin agent; the MCP server and the deployment come after v0.1. The index is files, in v0.1 and in the deployed container. No database.
-- Cover every filing type. In scope: 
-  - periodic financials (10-K, 10-Q, 20-F, their amendments and the NT late notices), 
-  - material events (8-K, 6-K), 
-  - registration and offerings (S-1, S-3, S-4, 424B, 425), 
-  - ownership and insiders (Forms 3, 4, 5, 13D, 13G, 13F, 144) and 
-  - governance and M&A (proxies, SC 13E3, tender offers). 
-The spec has the exact list. For v0.1 the minimum is 10-K, 10-Q, 8-K, their amendments and the NT notices; the rest follow if time allows. A question about anything else gets an honest "not in the corpus".
+- Cover every filing type. In scope:
+  - periodic financials (10-K, 10-Q, 20-F, their amendments and the NT late notices)
+  - material events (8-K, 6-K)
+  - registration and offerings (S-1, S-3, S-4, 424B, 425)
+  - ownership and insiders (Forms 3, 4, 5, 13D, 13G, 13F, 144)
+  - governance and M&A (proxies, SC 13E3, tender offers).
+  The spec has the exact list. For v0.1 the minimum is 10-K, 10-Q, 8-K, their amendments and the NT notices; the rest follow if time allows. A question about anything else gets an honest "not in the corpus".
 - Chase the best possible ranking. It aims for a measured, explained baseline, with the numbers in the README.
 
 ## Done means
