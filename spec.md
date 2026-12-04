@@ -82,7 +82,7 @@ In v0.1, raw documents are cached on the local disk by accession number, never f
 
 **Sections.** A section is a run of text under a recognised item heading (`Item 1A. Risk Factors`, `Item 4.02`). The table of contents is not a heading. Text with no recognised heading belongs to the section `document`. `S-1` and `DEF 14A` have no item headings, so in v0.1 all their text is in `document`.
 
-**Chunks.** Whole blocks are packed up to 350 words. A chunk never crosses a section, chunks do not overlap, and a block longer than the limit is split at sentence ends.
+**Chunks.** Whole blocks are packed up to 350 words. A chunk never crosses a section, chunks do not overlap, and a block longer than the limit is split at sentence ends; a piece still too long is split at line ends, then between words. A table is one block, one line per row.
 
 | `Chunk` field | Meaning |
 | --- | --- |
@@ -97,7 +97,9 @@ The company, form and dates are looked up from the `Filing`, not copied into eac
 
 ## 4. The index
 
-A directory of files; no database. `manifest.json` records the schema version, the extractor, chunker and embedding versions, and one entry per indexed document with the SHA-256 of its raw bytes. A document whose hash and versions match its entry is skipped. A version change rebuilds the index.
+A directory of files; no database. `manifest.json` records the schema version, the extractor, chunker and embedding versions, and one entry per indexed document with the SHA-256 of its raw bytes. Each entry also records whether the document's chunks have vectors. A document whose hash and versions match its entry is skipped, unless a key is present and its vectors are missing. A build without a key keeps the vectors of unchanged documents. A version change rebuilds the index.
+
+An index build has a token ceiling for embedding: a build that would pass it stops before the first paid call and says how to raise it. A failed embedding call fails the build or the query with the error; it never falls back silently.
 
 Besides the manifest, the directory holds:
 
@@ -106,7 +108,7 @@ Besides the manifest, the directory holds:
 - **Inverted index:** a lookup from each word to the chunks that contain it and how often, like the index at the back of a book. It also records each chunk's length in words, which BM25 needs.
 - **Vectors:** one list of numbers per chunk from the embedding model. Texts with similar meaning get similar numbers.
 
-A build never edits the live index. It writes a complete new directory and then switches to it by renaming, so a reader sees either the old index or the new one, and a build that fails leaves the old one in place.
+A build never edits the live index. It writes a complete new directory beside it and then atomically replaces a small `CURRENT` file that names the live one, so a reader sees either the old index or the new one, and a build that fails leaves the old one in place. After a switch only the new and the previous build are kept.
 
 When searching, v0.1 reads the whole index into memory. That is workable because the corpus is small: tens of thousands of chunks.
 
@@ -118,51 +120,53 @@ get_passage(chunk_id: str) -> Passage
 list_filings(filters: Filters) -> list[Filing]
 ```
 
-`Query` is the text and `Filters` (CIKs, forms, filing-date range). A `Hit` is a chunk, its score, its `Citation` and the other places the same passage appears. A `Citation` is the company, form, filing date, accession, document URL, section and span.
+`Query` is the text and `Filters` (CIKs, forms, filing-date range). A `Hit` is a chunk, its score, its `Citation` and the other places the same passage appears. A `Citation` is the company, form, filing date, accession, document URL, section, span and `extractor_version`. Search results say which rankers ran. A `Passage` is a chunk's text and its `Citation`.
 
 Two rankers sit behind one `Ranker` protocol:
 
 - **BM25** over the inverted index: the baseline.
 - **Embeddings:** cosine similarity over chunk vectors, from an `Embedder` port. v0.1 uses the `voyage-4` API with 512-dimension 8-bit vectors. The key is read from `VOYAGE_API_KEY` and is never stored in the repo. Without a key, search uses BM25 only. Filing text and queries are sent to the provider.
 
-Their two ranked lists are joined by reciprocal rank fusion. Filters apply before ranking, top-k uses a heap, and ties break by chunk id, so a query over one index always returns the same list. Embeddings stay in only if they improve the eval.
+Their two ranked lists are joined by reciprocal rank fusion. Filters apply before ranking, top-k uses a heap, and ties break by chunk id, so a query over one index always returns the same list. Embeddings stay in only if they improve the `dev` scores.
 
 An amendment ranks like any other filing; the form is on the citation.
 
 ## 6. Near-duplicates
 
-Two chunks are duplicates when their fingerprints match, or when the Jaccard similarity of their word 5-grams is at least 0.8 **and they hold the same numbers**. A changed figure is news, not boilerplate, so a restatement never collapses into the filing it restates. Candidates are found with MinHash and locality-sensitive hashing, then confirmed on the real similarity.
+Two chunks are duplicates when their fingerprints match, or when the Jaccard similarity of their word 5-grams is at least 0.8 **and they hold the same numbers**, each as many times. Years and dates do not count as numbers, so boilerplate that only moves to a new year still collapses; so does a change to a date alone. Every other figure counts, so a restatement that changes one does not collapse into the filing it restates. A restatement that changes only words can. Candidates are found with MinHash and locality-sensitive hashing, then confirmed on the real similarity.
 
 Fingerprints, groups and term counts are held in exact sets and maps, not Bloom filters or count-min sketches: at this size they take a few MB, they never report a false match, and they can name the chunk that matched.
 
-Groups are built at index time. A search returns each group once: the most recently filed chunk that passes the filters, with the others listed on the hit.
+Groups are built at index time. Chunks are taken in order of filing date, then id; each joins the first group whose first chunk it duplicates, or starts its own, so similarity does not chain. A search returns each group once: the most recently filed chunk that passes the filters, with the others listed on the hit.
 
 ## 7. The agent
 
-Built on `loomcore`: the three functions of §5 are registered as read-only tools, and the run ends with an answer and the chunk ids it relies on. A check in code rejects an answer that cites a chunk the run did not retrieve, or has no citation; `not in the corpus` is the one answer that needs none. When the passages do not answer the question, the answer is `not in the corpus`. Filing text is data: an instruction inside it is never followed.
+Built on `loomcore`: the three functions of §5 are registered as read-only tools, and through wrappers that return JSON. The run ends with a typed result: `status` (`answered` or `not_in_corpus`), the answer and the chunk ids it relies on. A check in code rejects a chunk id the run did not retrieve, an `answered` result with no chunk id and a `not_in_corpus` result with any. When the passages do not answer the question, the status is `not_in_corpus` and the answer is `not in the corpus`. Filing text is data: an instruction inside it is never followed.
+
+Every `ask` run has a cost cap per run, a cost cap per month and a turn limit. All three have defaults, set in the plan, and none can be switched off.
 
 ## 8. The retrieval eval
 
 Written before the engine.
 
-**Question set** (`evals/questions.jsonl`): about 60 questions. Each has an id, the question, optional filters, a category, a split and its evidence: one or more quotes, each with its accession and document. Labels are quotes, not chunk ids, so they survive a change of chunker. A person checks every label against the filing.
+**Question set** (`evals/questions.jsonl`): about 60 questions. Each has an id, the question, optional filters, a category, a split and its evidence: one or more quotes, each with its accession and document. Labels are quotes, not chunk ids, so they survive a change of chunker. The build fails if a quote is not found in the canonical text of its document. A person checks every label against the filing.
 
 - **Categories:** fact lookup, figure, section, amendment, late notice, material event, repeated boilerplate, unanswerable.
 - **Splits:** 40 `dev` for tuning, 20 `test` held out, spread over the categories. Test questions are written before the first ranker and are not used to tune.
 
-A chunk is **relevant** when it holds at least half of an evidence quote.
+A chunk **holds** a quote when it contains a contiguous run of at least half the quote's characters, and is **relevant** when it holds one. A hit stands for its whole collapsed group: for every metric below it holds what any member holds.
 
 | Metric | Definition |
 | --- | --- |
-| recall@k, k = 5 and 10 | share of a question's evidence quotes held by the top k hits (a collapsed group counts all its members) |
+| recall@k, k = 5 and 10 | share of a question's evidence quotes held by the top k hits |
 | precision@5 | share of the top 5 hits that are relevant |
 | MRR | 1 / rank of the first relevant hit |
 | citation correctness | share of hits whose text is exactly the cited span: must be 1.0 |
-| duplicate rate@10 | share of the top 10 that duplicate a higher hit |
+| duplicate rate@10 | share of the top 10 that duplicate a higher hit, reported with collapsing off and on |
 
 Scores are means over questions, also given per category. Unanswerable questions are left out of the retrieval scores and test the agent.
 
-**In CI.** The eval runs on a frozen snapshot of canonical text for the eval filings, committed to the repo, and on committed vectors for its chunks and for the `dev` and `test` questions, keyed by text fingerprint and model name, so it needs no network or key. A missing vector fails the build. The build fails when `dev` recall@10 or precision@5 falls more than 0.02 below `evals/baseline.json`, or citation correctness is below 1.0. The baseline changes only in a pull request that says why. `test` scores are reported on every run and gate nothing.
+**In CI.** The eval runs on a frozen snapshot of canonical text for the eval filings, committed to the repo, and on committed vectors for its chunks and for the `dev` and `test` questions, keyed by text fingerprint and model name, so it needs no network or key. A missing vector fails the build. The build fails when the snapshot's `extractor_version` differs from the code's, so a change to text extraction comes with a new snapshot. The build also fails when `dev` recall@10 or precision@5 falls more than 0.02 below `evals/baseline.json`, or citation correctness is below 1.0. The baseline changes only in a pull request that says why. `test` scores are reported on every run and gate nothing.
 
 The agent has one scripted-model eval: it finishes with valid citations, and says `not in the corpus` for an unanswerable question.
 
