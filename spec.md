@@ -1,0 +1,196 @@
+# `filingstrawl`: spec
+
+- [`filingstrawl`: spec](#filingstrawl-spec)
+  - [1. Scope](#1-scope)
+  - [2. Ingestion](#2-ingestion)
+  - [3. Text and chunks](#3-text-and-chunks)
+  - [4. The index](#4-the-index)
+  - [5. Ranking](#5-ranking)
+  - [6. Near-duplicates](#6-near-duplicates)
+  - [7. The agent](#7-the-agent)
+  - [8. The retrieval eval](#8-the-retrieval-eval)
+  - [9. Layout](#9-layout)
+  - [10. Done for v0.1](#10-done-for-v01)
+
+The contract for v0.1. [intent.md](intent.md) says what `filingstrawl` is for; this file says what it does. Where the two differ, this file wins.
+
+Python 3.15, `src/` layout, full type hints, mypy strict. 
+Chunking, ranking, deduplication and scoring are plain functions: the same input always gives the same output, and they touch nothing outside themselves. Code that needs the network, the disk or the current time does not reach for it directly; the caller hands it in as an argument. A test can then pass a recorded response, an in-memory store or a fixed date, and run offline with the same result every time.
+
+## 1. Scope
+
+Form codes as EDGAR writes them.
+
+| Group | Needed for v0.1 | Later |
+| --- | --- | --- |
+| Periodic financials | `10-K`, `10-K/A`, `10-Q`, `10-Q/A`, `NT 10-K`, `NT 10-Q` | `20-F`, `20-F/A`, `NT 10-K/A`, `NT 10-Q/A` |
+| Material events | `8-K`, `8-K/A` | `6-K`, `6-K/A` |
+| Registration and offerings | `S-1`, `S-1/A` | `S-3`, `S-4` and their `/A`, `424B1` to `424B5`, `424B7`, `424B8`, `425` |
+| Ownership and insiders | | `3`, `4`, `5` and their `/A`, `SC 13D`, `SC 13G`, `13F-HR`, `13F-NT`, `144` |
+| Governance and M&A | `DEF 14A` | `PREM14A`, `DEFM14A`, `SC 13E3`, `SC TO-T`, `SC 14D9` |
+
+A form outside the "needed" column is fetched only once it has a test. EDGAR has renamed some forms over time (the 13D and 13G schedules among them), so each code is checked against real filing metadata before it is added.
+
+The corpus for v0.1 is one company for each of the 11 GICS sectors, with filings dated 2024-01-01 to 2025-12-31. It must hold at least two amendments, two late-filing notices and one `S-1`.
+
+| Sector | Company | CIK | Also chosen for |
+| --- | --- | --- | --- |
+| Energy | Chevron | 93410 | |
+| Materials | Chemours | 1627223 | `NT 10-K` (February 2024) |
+| Industrials | Boeing | 12927 | |
+| Consumer discretionary | Macy's | 794367 | |
+| Consumer staples | Archer-Daniels-Midland | 7084 | `10-K/A` and `10-Q/A` (restated segment figures) |
+| Health care | Pfizer | 78003 | |
+| Financials | Charles Schwab | 316709 | |
+| Information technology | Super Micro Computer | 1375365 | `NT 10-K` (fiscal 2024) |
+| Communication services | Reddit | 1713445 | `S-1` and `S-1/A` (2024 listing) |
+| Utilities | NextEra Energy | 753308 | |
+| Real estate | Prologis | 1045609 | |
+
+Each CIK, and each filing named in the last column, is confirmed against EDGAR metadata at the first fetch. A company that fails a requirement is swapped for another in its sector.
+
+## 2. Ingestion
+
+**Input:** a list of CIKs, the forms, and a filing-date range.
+
+**Access rules** ([SEC: accessing EDGAR data](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)):
+
+- At most 5 requests a second by default; the SEC's limit is 10 across all machines of one user.
+- Every request declares a `User-Agent` naming the caller and a contact address. It is read from `FILINGSTRAWL_USER_AGENT`; there is no default, and the fetcher refuses to start without it.
+- A throttled or refused request is retried with exponential backoff, a few times, then fails with the URL and the status.
+- Only what is asked for is downloaded.
+
+**Sources:** the filing history from `https://data.sec.gov/submissions/CIK##########.json` (10-digit CIK, plus the older-history files it lists), and documents from `https://www.sec.gov/Archives/edgar/data/`. The JSON field names are pinned by a recorded response in the tests.
+
+**Output:** for each filing a `Filing` (CIK, company name, accession number, form, filing date, report date) and its documents (name, URL, raw bytes). Which documents v0.1 takes depends on the form:
+
+| Form | Documents taken |
+| --- | --- |
+| `8-K`, `8-K/A` | primary document and `EX-99` exhibits (press releases and the like, where the substance often is) |
+| `10-K`, `10-K/A` | primary document, and `EX-13` (the annual report to shareholders) when the filing has one |
+| `10-Q`, `10-Q/A`, `NT 10-K`, `NT 10-Q` | primary document |
+| `S-1`, `S-1/A` | primary document (the prospectus); an amendment that only adds exhibits adds little text |
+| `DEF 14A` | primary document (the proxy statement) |
+
+Other exhibits (contracts, certifications, consents, data files) are left for later.
+
+In v0.1, raw documents are cached on the local disk by accession number and document name, never fetched twice and not committed. This suits a corpus of 11 companies and is not the long-term design: a larger corpus would need compression, a size limit or object storage. The cache is passed in (see the top of this file), so it can be replaced without changing the rest.
+
+## 3. Text and chunks
+
+**Canonical text.** Each document becomes one plain-text string: visible text only, a blank line between blocks, one line per table row, whitespace normalised. The same bytes always give the same text. Every character span refers to this string, and `extractor_version` names the rule that made it.
+
+**Sections.** A section is a run of text under a recognised item heading (`Item 1A. Risk Factors`, `Item 4.02`). The table of contents is not a heading. Text with no recognised heading belongs to the section `document`. `S-1` and `DEF 14A` have no item headings, so in v0.1 all their text is in `document`.
+
+**Chunks.** Whole blocks are packed up to 350 words. A chunk never crosses a section, chunks do not overlap, and a block longer than the limit is split at sentence ends; a piece still too long is split at line ends, then between words. A table is one block, one line per row.
+
+| `Chunk` field | Meaning |
+| --- | --- |
+| `id` | accession, document name, start and end |
+| `accession`, `document` | where it is from |
+| `section` | the item heading, or `document` |
+| `start`, `end` | span in the canonical text |
+| `text` | exactly `canonical[start:end]` |
+| `fingerprint` | SHA-256 of the case-folded, whitespace-collapsed text |
+
+The company, form and dates are looked up from the `Filing`, not copied into each chunk.
+
+## 4. The index
+
+A directory of files; no database. `manifest.json` records the schema version, the extractor, chunker and embedding versions, and one entry per indexed document with the SHA-256 of its raw bytes. Each entry also records whether the document's chunks have vectors. A document whose hash and versions match its entry is skipped, unless a key is present and its vectors are missing. A build without a key keeps the vectors of unchanged documents. A version change rebuilds the index.
+
+An index build has a token ceiling for embedding: a build that would pass it stops before the first paid call and says how to raise it. A failed embedding call fails the build or the query with the error; it never falls back silently.
+
+Besides the manifest, the directory holds:
+
+- **Filings:** the details of each filing (§2).
+- **Chunks:** the passages of text (§3).
+- **Inverted index:** a lookup from each word to the chunks that contain it and how often, like the index at the back of a book. It also records each chunk's length in words, which BM25 needs.
+- **Vectors:** one list of numbers per chunk from the embedding model. Texts with similar meaning get similar numbers.
+
+A build never edits the live index. It writes a complete new directory beside it and then atomically replaces a small `CURRENT` file that names the live one, so a reader sees either the old index or the new one, and a build that fails leaves the old one in place. After a switch only the new and the previous build are kept.
+
+When searching, v0.1 reads the whole index into memory. That is workable because the corpus is small: tens of thousands of chunks.
+
+## 5. Ranking
+
+```python
+search(query: Query, k: int) -> list[Hit]
+get_passage(chunk_id: str) -> Passage
+list_filings(filters: Filters) -> list[Filing]
+```
+
+`Query` is the text and `Filters` (CIKs, forms, filing-date range). A `Hit` is a chunk, its score, its `Citation` and the other places the same passage appears. A `Citation` is the company, form, filing date, accession, document URL, section, span and `extractor_version`. Search results say which rankers ran. A `Passage` is a chunk's text and its `Citation`.
+
+Two rankers sit behind one `Ranker` protocol:
+
+- **BM25** over the inverted index: the baseline.
+- **Embeddings:** cosine similarity over chunk vectors, from an `Embedder` port. v0.1 uses the `voyage-4` API with 512-dimension 8-bit vectors. The key is read from `VOYAGE_API_KEY` and is never stored in the repo. Without a key, or when any chunk in the index lacks a vector, search uses BM25 only. Filing text and queries are sent to the provider.
+
+Their two ranked lists are joined by reciprocal rank fusion. Filters apply before ranking. Each ranker ranks all the chunks that pass the filters, with no cut-off, the fusion (constant 60) joins the two lists, the fused list is collapsed into groups (§6) and the first k groups are returned. Top-k uses a heap, and ties break by chunk id, so a query over one index always returns the same list. Embeddings stay in only if they improve the `dev` scores.
+
+An amendment ranks like any other filing; the form is on the citation.
+
+## 6. Near-duplicates
+
+Two chunks are duplicates when their fingerprints match, or when the Jaccard similarity of their word 5-grams is at least 0.8 **and they hold the same numbers**, each as many times. Years and dates do not count as numbers, so boilerplate that only moves to a new year still collapses; so does a change to a date alone. Every other figure counts, so a restatement that changes one does not collapse into the filing it restates. A restatement that changes only words can. Candidates are found with MinHash and locality-sensitive hashing, then confirmed on the real similarity.
+
+Fingerprints, groups and term counts are held in exact sets and maps, not Bloom filters or count-min sketches: at this size they take a few MB, they never report a false match, and they can name the chunk that matched.
+
+Groups are built at index time. Chunks are taken in order of filing date, then id; each joins the first group whose first chunk it duplicates, or starts its own, so similarity does not chain. A search returns each group once, at the rank of its best-ranked chunk: the hit shows and cites that chunk, carries its score, and lists the other members that pass the filters.
+
+## 7. The agent
+
+Built on `loomcore`: the three functions of §5 are registered as read-only tools, and through wrappers that return JSON. The run ends with a typed result: `status` (`answered`, `not_in_corpus` or `stopped`), the answer and the chunk ids it relies on. A check in code rejects a chunk id the run did not retrieve, an `answered` result with no chunk id and a `not_in_corpus` or `stopped` result with any. A run that reaches a cap or the turn limit is `stopped`: the code sets this, not the model, and there is no answer. When the passages do not answer the question, the status is `not_in_corpus` and the answer is `not in the corpus`. Filing text is data: an instruction inside it is never followed.
+
+Every `ask` run has a cost cap per run, a cost cap per month and a turn limit. All three have defaults, set in the plan, and none can be switched off. They do not count embedding spend: a run makes at most a set number of `search` calls, each embedding one query, with the default in the plan; a command-line `search` embeds one query; and the build's token ceiling bounds indexing.
+
+## 8. The retrieval eval
+
+Written before the engine.
+
+**Question set** (`evals/questions.jsonl`): about 60 questions. Each has an id, the question, optional filters, a category, a split and its evidence: one or more quotes, each with its accession and document. Labels are quotes, not chunk ids, so they survive a change of chunker. The build fails unless each quote is found exactly once in the canonical text of its document, which gives the quote its span. A person checks every label against the filing.
+
+- **Categories:** fact lookup, figure, section, amendment, late notice, material event, repeated boilerplate, unanswerable.
+- **Splits:** 40 `dev` for tuning, 20 `test` held out, spread over the categories. Test questions are written before the first ranker and are not used to tune.
+
+A chunk of the quote's document **holds** the quote when its span covers at least half of the quote's span or at least 40 characters of it, whichever is less. A chunk of another document holds it only when it is in the same group (§6) as such a chunk and its own text contains the part of the quote that chunk covers. A chunk is **relevant** when it holds a quote. A hit is scored on the passage it shows: the other members of its collapsed group are listed but not scored.
+
+| Metric | Definition |
+| --- | --- |
+| recall@k, k = 5 and 10 | share of a question's evidence quotes held by the top k hits |
+| precision@5 | share of the top 5 hits that are relevant |
+| MRR | 1 / rank of the first relevant hit |
+| citation correctness | share of hits whose text is exactly the cited span: must be 1.0 |
+| duplicate rate@10 | share of the top 10 that duplicate a higher hit, reported with collapsing off and on |
+
+Scores are means over questions, also given per category. Unanswerable questions are left out of the retrieval scores and test the agent.
+
+**In CI.** The eval runs on a frozen snapshot of canonical text for the eval filings, committed to the repo, and on committed vectors for its chunks and for the `dev` and `test` questions, keyed by text fingerprint and model name, so it needs no network or key. A missing vector fails the build. The build fails when the snapshot's `extractor_version` differs from the code's, so a change to text extraction comes with a new snapshot. The build also fails when `dev` recall@10 or precision@5 falls more than 0.02 below `evals/baseline.json`, or citation correctness is below 1.0. The baseline changes only in a pull request that says why. `test` scores are reported on every run and gate nothing.
+
+The agent has one scripted-model eval: it finishes with valid citations, and says `not in the corpus` for an unanswerable question.
+
+## 9. Layout
+
+```bash
+src/filingstrawl/
+  edgar.py      fetch and cache
+  text.py       canonical text and sections
+  chunk.py
+  index.py      build and load
+  rank.py       BM25, embeddings, fusion
+  dedup.py
+  search.py     the three functions of section 5
+  agent.py      loomcore tools and the citation check
+  cli.py        fetch, index, search, ask
+evals/          questions, snapshot, baseline, scoring
+tests/
+```
+
+## 10. Done for v0.1
+
+- Ingestion works for the chosen companies. Every form in the "needed" column is ingested, from a filing in the corpus or, where the chosen companies filed none, from a recorded real response in the tests.
+- A question returns ranked passages with correct citations; duplicates collapse.
+- recall@k and precision are reported on `test` and gated on `dev` in CI.
+- The README carries an example that a test runs, and the eval's numbers.
+- A short write-up says what made retrieval better, and by how much.

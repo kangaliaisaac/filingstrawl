@@ -21,10 +21,10 @@ The work is the retrieval engine underneath, not the chat on top. It fetches fil
 ## What it commits to
 
 - **Every answer is checkable.** A passage comes with its filing, form type, filing date, section and character span, so a reader can open the source and see the same words.
-- **Retrieval is measured before it is built.** A labelled question set and the metrics (recall@k, precision) are written first, and a change that makes them worse fails CI.
+- **Retrieval is measured before it is built.** A labelled question set and the metrics (recall@k, precision) are written first, and a change that makes them worse by more than the spec's tolerance fails CI.
 - **Amendments and late notices are first-class.** The `/A` amendments (restatements) and the NT 10-K and NT 10-Q late-filing notices are fetched, indexed and findable as their own kinds of document.
 - **Near-duplicates collapse.** Boilerplate repeated across years and companies is returned once, with the filings it appears in.
-- **No repeated indexing.** Chunks carry a fingerprint, so a filing already indexed is not indexed again.
+- **No repeated indexing.** Each document is recorded by a hash of its bytes, so one already indexed is not indexed again.
 - **Public data only.** The corpus is what EDGAR publishes. No licensed data and no keys in the repo; the fetcher follows the SEC's access rules.
 - **Functional core, imperative shell.** Ranking, chunking and scoring are pure; network, disk and clock sit at thin edges and are passed in.
 
@@ -39,7 +39,7 @@ The work is the retrieval engine underneath, not the chat on top. It fetches fil
   - ownership and insiders (Forms 3, 4, 5, 13D, 13G, 13F, 144)
   - governance and M&A (proxies, SC 13E3, tender offers)
 
-  The spec has the exact list. For v0.1 the minimum is 10-K, 10-Q, 8-K, their amendments and the NT notices; the rest follow if time allows. A question about anything else gets an honest "not in the corpus".
+  The spec has the exact list. For v0.1 the minimum is 10-K, 10-Q, 8-K, their amendments, the NT 10-K and NT 10-Q notices, S-1 with its amendments, and DEF 14A proxy statements; the rest follow if time allows. A question about anything else gets an honest "not in the corpus".
 - Chase the best possible ranking. It aims for a measured, explained baseline, with the numbers in the README.
 
 ## Done means
@@ -47,6 +47,6 @@ The work is the retrieval engine underneath, not the chat on top. It fetches fil
 A natural-language question returns ranked passages with correct citations; near-duplicate boilerplate is collapsed; and recall@k and precision are reported on a held-out question set and tracked in CI. Along the way:
 
 - the spec and the labelled question set exist before the engine;
-- ingestion works for a handful of real companies, for the minimum types above, including amendments and late notices;
+- ingestion works for one real company in each of the 11 sectors, for the minimum types above, including amendments and late notices;
 - the `README` carries an example that a test runs, so the text cannot drift from the code;
 - a short write-up says what makes retrieval good and how it was measured.
