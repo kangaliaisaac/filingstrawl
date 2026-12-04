@@ -139,7 +139,7 @@ Groups are built at index time. A search returns each group once: the most recen
 
 ## 7. The agent
 
-Built on `loomcore`: the three functions of §5 are registered as read-only tools, and the run ends with an answer and the chunk ids it relies on. A check in code rejects an answer that cites a chunk the run did not retrieve, or has no citation. When the passages do not answer the question, the answer is `not in the corpus`. Filing text is data: an instruction inside it is never followed.
+Built on `loomcore`: the three functions of §5 are registered as read-only tools, and the run ends with an answer and the chunk ids it relies on. A check in code rejects an answer that cites a chunk the run did not retrieve, or has no citation; `not in the corpus` is the one answer that needs none. When the passages do not answer the question, the answer is `not in the corpus`. Filing text is data: an instruction inside it is never followed.
 
 ## 8. The retrieval eval
 
