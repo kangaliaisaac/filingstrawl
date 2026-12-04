@@ -21,7 +21,7 @@ The work is the retrieval engine underneath, not the chat on top. It fetches fil
 ## What it commits to
 
 - **Every answer is checkable.** A passage comes with its filing, form type, filing date, section and character span, so a reader can open the source and see the same words.
-- **Retrieval is measured before it is built.** A labelled question set and the metrics (recall@k, precision) are written first, and a change that makes them worse fails CI.
+- **Retrieval is measured before it is built.** A labelled question set and the metrics (recall@k, precision) are written first, and a change that makes them worse by more than the spec's tolerance fails CI.
 - **Amendments and late notices are first-class.** The `/A` amendments (restatements) and the NT 10-K and NT 10-Q late-filing notices are fetched, indexed and findable as their own kinds of document.
 - **Near-duplicates collapse.** Boilerplate repeated across years and companies is returned once, with the filings it appears in.
 - **No repeated indexing.** Each document is recorded by a hash of its bytes, so one already indexed is not indexed again.

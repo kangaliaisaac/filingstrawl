@@ -74,7 +74,7 @@ Each CIK, and each filing named in the last column, is confirmed against EDGAR m
 
 Other exhibits (contracts, certifications, consents, data files) are left for later.
 
-In v0.1, raw documents are cached on the local disk by accession number, never fetched twice and not committed. This suits a corpus of 11 companies and is not the long-term design: a larger corpus would need compression, a size limit or object storage. The cache is passed in (see the top of this file), so it can be replaced without changing the rest.
+In v0.1, raw documents are cached on the local disk by accession number and document name, never fetched twice and not committed. This suits a corpus of 11 companies and is not the long-term design: a larger corpus would need compression, a size limit or object storage. The cache is passed in (see the top of this file), so it can be replaced without changing the rest.
 
 ## 3. Text and chunks
 
@@ -125,9 +125,9 @@ list_filings(filters: Filters) -> list[Filing]
 Two rankers sit behind one `Ranker` protocol:
 
 - **BM25** over the inverted index: the baseline.
-- **Embeddings:** cosine similarity over chunk vectors, from an `Embedder` port. v0.1 uses the `voyage-4` API with 512-dimension 8-bit vectors. The key is read from `VOYAGE_API_KEY` and is never stored in the repo. Without a key, search uses BM25 only. Filing text and queries are sent to the provider.
+- **Embeddings:** cosine similarity over chunk vectors, from an `Embedder` port. v0.1 uses the `voyage-4` API with 512-dimension 8-bit vectors. The key is read from `VOYAGE_API_KEY` and is never stored in the repo. Without a key, or when any chunk in the index lacks a vector, search uses BM25 only. Filing text and queries are sent to the provider.
 
-Their two ranked lists are joined by reciprocal rank fusion. Filters apply before ranking, top-k uses a heap, and ties break by chunk id, so a query over one index always returns the same list. Embeddings stay in only if they improve the `dev` scores.
+Their two ranked lists are joined by reciprocal rank fusion. Filters apply before ranking. Both rankers rank chunks, the fusion (constant 60) joins them, the fused list is collapsed into groups (§6) and the first k groups are returned. Top-k uses a heap, and ties break by chunk id, so a query over one index always returns the same list. Embeddings stay in only if they improve the `dev` scores.
 
 An amendment ranks like any other filing; the form is on the citation.
 
@@ -141,9 +141,9 @@ Groups are built at index time. Chunks are taken in order of filing date, then i
 
 ## 7. The agent
 
-Built on `loomcore`: the three functions of §5 are registered as read-only tools, and through wrappers that return JSON. The run ends with a typed result: `status` (`answered` or `not_in_corpus`), the answer and the chunk ids it relies on. A check in code rejects a chunk id the run did not retrieve, an `answered` result with no chunk id and a `not_in_corpus` result with any. When the passages do not answer the question, the status is `not_in_corpus` and the answer is `not in the corpus`. Filing text is data: an instruction inside it is never followed.
+Built on `loomcore`: the three functions of §5 are registered as read-only tools, and through wrappers that return JSON. The run ends with a typed result: `status` (`answered`, `not_in_corpus` or `stopped`), the answer and the chunk ids it relies on. A check in code rejects a chunk id the run did not retrieve, an `answered` result with no chunk id and a `not_in_corpus` or `stopped` result with any. A run that reaches a cap or the turn limit is `stopped`: the code sets this, not the model, and there is no answer. When the passages do not answer the question, the status is `not_in_corpus` and the answer is `not in the corpus`. Filing text is data: an instruction inside it is never followed.
 
-Every `ask` run has a cost cap per run, a cost cap per month and a turn limit. All three have defaults, set in the plan, and none can be switched off.
+Every `ask` run has a cost cap per run, a cost cap per month and a turn limit. All three have defaults, set in the plan, and none can be switched off. They do not count embedding spend, which the build's token ceiling bounds for indexing.
 
 ## 8. The retrieval eval
 
@@ -154,7 +154,7 @@ Written before the engine.
 - **Categories:** fact lookup, figure, section, amendment, late notice, material event, repeated boilerplate, unanswerable.
 - **Splits:** 40 `dev` for tuning, 20 `test` held out, spread over the categories. Test questions are written before the first ranker and are not used to tune.
 
-A chunk **holds** a quote when it contains a contiguous run of at least half the quote's characters, and is **relevant** when it holds one. A hit stands for its whole collapsed group: for every metric below it holds what any member holds.
+A chunk **holds** a quote when it contains a contiguous run of at least 40 of its characters, or the whole quote when the quote is shorter, and is **relevant** when it holds one. A hit is scored on the passage it shows: the other members of its collapsed group are listed but not scored.
 
 | Metric | Definition |
 | --- | --- |
@@ -189,7 +189,7 @@ tests/
 
 ## 10. Done for v0.1
 
-- Ingestion works for the chosen companies, for every form in the "needed" column.
+- Ingestion works for the chosen companies. Every form in the "needed" column is ingested, from a filing in the corpus or, where the chosen companies filed none, from a recorded real response in the tests.
 - A question returns ranked passages with correct citations; duplicates collapse.
 - recall@k and precision are reported on `test` and gated on `dev` in CI.
 - The README carries an example that a test runs, and the eval's numbers.
