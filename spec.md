@@ -127,7 +127,7 @@ Two rankers sit behind one `Ranker` protocol:
 - **BM25** over the inverted index: the baseline.
 - **Embeddings:** cosine similarity over chunk vectors, from an `Embedder` port. v0.1 uses the `voyage-4` API with 512-dimension 8-bit vectors. The key is read from `VOYAGE_API_KEY` and is never stored in the repo. Without a key, or when any chunk in the index lacks a vector, search uses BM25 only. Filing text and queries are sent to the provider.
 
-Their two ranked lists are joined by reciprocal rank fusion. Filters apply before ranking. Both rankers rank chunks, the fusion (constant 60) joins them, the fused list is collapsed into groups (§6) and the first k groups are returned. Top-k uses a heap, and ties break by chunk id, so a query over one index always returns the same list. Embeddings stay in only if they improve the `dev` scores.
+Their two ranked lists are joined by reciprocal rank fusion. Filters apply before ranking. Each ranker ranks all the chunks that pass the filters, with no cut-off, the fusion (constant 60) joins the two lists, the fused list is collapsed into groups (§6) and the first k groups are returned. Top-k uses a heap, and ties break by chunk id, so a query over one index always returns the same list. Embeddings stay in only if they improve the `dev` scores.
 
 An amendment ranks like any other filing; the form is on the citation.
 
@@ -137,24 +137,24 @@ Two chunks are duplicates when their fingerprints match, or when the Jaccard sim
 
 Fingerprints, groups and term counts are held in exact sets and maps, not Bloom filters or count-min sketches: at this size they take a few MB, they never report a false match, and they can name the chunk that matched.
 
-Groups are built at index time. Chunks are taken in order of filing date, then id; each joins the first group whose first chunk it duplicates, or starts its own, so similarity does not chain. A search returns each group once: the most recently filed chunk that passes the filters, with the others listed on the hit.
+Groups are built at index time. Chunks are taken in order of filing date, then id; each joins the first group whose first chunk it duplicates, or starts its own, so similarity does not chain. A search returns each group once, at the rank of its best-ranked chunk: the hit shows and cites that chunk, carries its score, and lists the other members that pass the filters.
 
 ## 7. The agent
 
 Built on `loomcore`: the three functions of §5 are registered as read-only tools, and through wrappers that return JSON. The run ends with a typed result: `status` (`answered`, `not_in_corpus` or `stopped`), the answer and the chunk ids it relies on. A check in code rejects a chunk id the run did not retrieve, an `answered` result with no chunk id and a `not_in_corpus` or `stopped` result with any. A run that reaches a cap or the turn limit is `stopped`: the code sets this, not the model, and there is no answer. When the passages do not answer the question, the status is `not_in_corpus` and the answer is `not in the corpus`. Filing text is data: an instruction inside it is never followed.
 
-Every `ask` run has a cost cap per run, a cost cap per month and a turn limit. All three have defaults, set in the plan, and none can be switched off. They do not count embedding spend, which the build's token ceiling bounds for indexing.
+Every `ask` run has a cost cap per run, a cost cap per month and a turn limit. All three have defaults, set in the plan, and none can be switched off. They do not count embedding spend: a run makes at most a set number of `search` calls, each embedding one query, with the default in the plan; a command-line `search` embeds one query; and the build's token ceiling bounds indexing.
 
 ## 8. The retrieval eval
 
 Written before the engine.
 
-**Question set** (`evals/questions.jsonl`): about 60 questions. Each has an id, the question, optional filters, a category, a split and its evidence: one or more quotes, each with its accession and document. Labels are quotes, not chunk ids, so they survive a change of chunker. The build fails if a quote is not found in the canonical text of its document. A person checks every label against the filing.
+**Question set** (`evals/questions.jsonl`): about 60 questions. Each has an id, the question, optional filters, a category, a split and its evidence: one or more quotes, each with its accession and document. Labels are quotes, not chunk ids, so they survive a change of chunker. The build fails unless each quote is found exactly once in the canonical text of its document, which gives the quote its span. A person checks every label against the filing.
 
 - **Categories:** fact lookup, figure, section, amendment, late notice, material event, repeated boilerplate, unanswerable.
 - **Splits:** 40 `dev` for tuning, 20 `test` held out, spread over the categories. Test questions are written before the first ranker and are not used to tune.
 
-A chunk **holds** a quote when it contains a contiguous run of at least 40 of its characters, or the whole quote when the quote is shorter, and is **relevant** when it holds one. A hit is scored on the passage it shows: the other members of its collapsed group are listed but not scored.
+A chunk of the quote's document **holds** the quote when its span covers at least half of the quote's span or at least 40 characters of it, whichever is less. A chunk of another document holds it only when it is in the same group (§6) as such a chunk and its own text contains the part of the quote that chunk covers. A chunk is **relevant** when it holds a quote. A hit is scored on the passage it shows: the other members of its collapsed group are listed but not scored.
 
 | Metric | Definition |
 | --- | --- |
