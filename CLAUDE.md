@@ -25,7 +25,7 @@ Needs `uv`, `gitleaks`, `jq` and `pre-commit` on the PATH; run `pre-commit insta
 - Comments say why, not what. Docstrings on public API only.
 - Every behaviour has a test, written with the code. The retrieval eval runs in CI like a test.
 - The spec is the contract. If the code needs to differ, change the spec in the same PR and say why.
-- Build one feature at a time; each card ends mergeable. Take the next unfinished entry in `feature_list.json`; flip its `passes` to true only when its acceptance test is green.
+- Build one feature at a time, each ending with the gates green; a card is one PR and ends mergeable. Take the next unfinished entry in `feature_list.json`; flip its `passes` to true only when its acceptance test is green.
 - Public data only. Never commit secrets, API keys, tokens, personal data or licensed data. Commits use the GitHub noreply address.
 - The SEC fetcher sends a `User-Agent` read from `FILINGSTRAWL_USER_AGENT` and refuses to start without it. Keep requests to at most 5 a second.
 - Branches are named `ikangalia/card-<number>/<topic>`. The owner reviews and merges every PR.
