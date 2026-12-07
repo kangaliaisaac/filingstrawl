@@ -9,7 +9,7 @@ Before any step: `./init.sh` syncs the environment, runs the gates and prints th
 1. Each feature's tests are written with the code and pass, offline, with recorded responses or scripted fakes.
 2. `ruff check`, `ruff format --check`, `mypy` (strict) and `pytest` are clean.
 3. The spec is unchanged, or changed in the same PR with a reason.
-4. One pull request from `ikangalia/card-<number>/<topic>`, reviewed once before the push; the owner reviews and merges.
+4. One pull request from `ikangalia/card-<number>/<topic>`, reviewed before the push until it has no high or medium findings; the owner reviews and merges.
 
 ## Steps
 
@@ -28,12 +28,12 @@ Later cards follow the release.
 
 ## Order and why
 
-Ingestion comes first because everything reads its documents. The index needs canonical text and chunks, so it comes second; it also fixes the chunk schema the rest relies on. Ranking needs the index. The eval scorer is the first feature of card 06, before any ranker, because the spec writes the test questions before the first ranker and the choice to keep embeddings depends on the `dev` scores. Dedup comes after ranking so its effect can be seen with collapsing off and on (spec section 8). The frozen snapshot and committed vectors are the second feature of card 06, so the `dev` scores that decide on embeddings run offline and can be repeated. The CI baseline gate and the agent come last, once the engine's numbers exist. The agent is thin and last on purpose: the engine and its eval are the work.
+Ingestion comes first because everything reads its documents. The index needs canonical text and chunks, so it comes second; it also fixes the chunk schema the rest relies on. Ranking needs the index. The eval scorer is the first feature of card 06, before any ranker, because the spec writes the test questions before the first ranker and the choice to keep embeddings depends on the `dev` scores. Dedup comes after ranking so its effect can be seen with collapsing off and on (spec section 8). The frozen snapshot and committed vectors are the second feature of card 06, so the `dev` scores that decide on embeddings run offline and can be repeated. Groups do not exist yet at that point, so card 07 re-records those scores with collapsing on and confirms the decision. The CI baseline gate and the agent come last, once the engine's numbers exist. The agent is thin and last on purpose: the engine and its eval are the work.
 
 ## Choices to keep
 
 - Raw documents are cached under `.filingstrawl/`, which `.gitignore` excludes wherever it is created. The cache is passed in, so a test uses an in-memory one.
-- The index is a directory of files; no database. The whole index is read into memory when searching. The index lives in `.filingstrawl/index/`. An index build stops at 10,000,000 embedding tokens unless the ceiling is set higher; it cannot be switched off. The corpus is probably several million tokens, so the first full build may need a raise.
+- The index is a directory of files; no database. The whole index is read into memory when searching. The index lives in `.filingstrawl/index/`. An index build stops at 10,000,000 embedding tokens unless the ceiling is set to another positive number; it cannot be switched off. The corpus is probably several million tokens, so the first full build may need a raise.
 - `loomcore` is a git dependency pinned to `v0.1.0` (no PyPI release). It is used only in the agent step, and the engine does not import it.
 - The Voyage API sits behind the `Embedder` port, introduced with the index in card 05 together with a fake for tests; core code never imports the API. Embeddings stay in only if they improve the `dev` scores. If they do not, the repo ships BM25 only and says so.
 - Agent defaults (spec section 7), none switchable off: cost cap per run $0.50, cost cap per month $10, turn limit 12, at most 6 `search` calls per run. They change only in a PR that says why.
