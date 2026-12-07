@@ -223,4 +223,4 @@ __marimo__/
 .claude/settings.local.json
 
 # Raw SEC documents cached by accession number and document name (spec: local cache); never committed.
-/.filingstrawl/
+.filingstrawl/

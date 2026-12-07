@@ -76,19 +76,27 @@
     "card": "05",
     "title": "Index directory, manifest and atomic switch",
     "spec": "4",
-    "acceptance": "a build writes a new directory and swaps `CURRENT`; a failed build leaves the old index; an unchanged document is skipped; a version change rebuilds; the token ceiling stops a build before the first paid call",
+    "acceptance": "a build writes a new directory and swaps `CURRENT`; a failed build leaves the old index; only the new and the previous build are kept; an unchanged document is skipped; a version change rebuilds; the manifest records per document whether it has vectors; a build without a key keeps the vectors of unchanged documents, and a build with a key fills in missing ones; the token ceiling stops a build before the first paid call; `filingstrawl index` runs it",
     "passes": false
   },
   {
     "id": "f11",
     "card": "06",
-    "title": "BM25 ranker",
-    "spec": "5 Ranking",
-    "acceptance": "scores match a hand-computed example; a chunk with score 0 gets no rank; filters apply before ranking",
+    "title": "Eval scorer and metrics, written before the first ranker",
+    "spec": "8 Question set, Metrics",
+    "acceptance": "recall@5, recall@10, precision@5, MRR, citation correctness and duplicate rate@10 match hand-worked cases; a quote is found exactly once or the build fails, checked on the case-folded, whitespace-collapsed form, including a case fold that changes length and a quote that spans lines; the cross-document rule uses the same form; scores are given per category and unanswerable questions are left out of retrieval scores",
     "passes": false
   },
   {
     "id": "f12",
+    "card": "06",
+    "title": "BM25 ranker",
+    "spec": "5 Ranking",
+    "acceptance": "scores match a hand-computed example; a chunk with score 0 gets no rank; the scorer reports its `dev` scores; filters apply before ranking",
+    "passes": false
+  },
+  {
+    "id": "f13",
     "card": "06",
     "title": "Embedder port and vector ranker",
     "spec": "4, 5",
@@ -96,23 +104,23 @@
     "passes": false
   },
   {
-    "id": "f13",
+    "id": "f14",
     "card": "06",
     "title": "Reciprocal rank fusion and top-k",
     "spec": "5 Ranking",
-    "acceptance": "fusion with constant 60 matches a worked example; the heap returns the same list on every run; ties break by chunk id",
-    "passes": false
-  },
-  {
-    "id": "f14",
-    "card": "06",
-    "title": "search, get_passage and list_filings",
-    "spec": "5",
-    "acceptance": "a hit carries its score, a citation with the exact span and `extractor_version`, and the rankers that ran; `get_passage` returns the cited text; `list_filings` honours the filters",
+    "acceptance": "fusion with constant 60 matches a worked example; the chunk-level heap returns the same list on every run; ties break by chunk id; the `dev` scores for BM25 alone and for BM25 with embeddings are recorded, to decide whether embeddings stay in",
     "passes": false
   },
   {
     "id": "f15",
+    "card": "06",
+    "title": "search, get_passage and list_filings",
+    "spec": "5",
+    "acceptance": "a hit carries its score, a citation with the exact span and `extractor_version`, and the rankers that ran; `get_passage` returns the cited text; `list_filings` honours the filters; `filingstrawl search` embeds at most one query",
+    "passes": false
+  },
+  {
+    "id": "f16",
     "card": "07",
     "title": "Fingerprint groups",
     "spec": "3, 6",
@@ -120,7 +128,7 @@
     "passes": false
   },
   {
-    "id": "f16",
+    "id": "f17",
     "card": "07",
     "title": "Near-duplicates: MinHash, LSH and the numbers rule",
     "spec": "6",
@@ -128,19 +136,11 @@
     "passes": false
   },
   {
-    "id": "f17",
+    "id": "f18",
     "card": "07",
     "title": "Collapsed hits",
     "spec": "5, 6",
-    "acceptance": "a search returns each group once at its best member's rank, with the other members listed after filters; the duplicate rate is lower with collapsing on",
-    "passes": false
-  },
-  {
-    "id": "f18",
-    "card": "08",
-    "title": "Eval scorer and metrics",
-    "spec": "8 Metrics",
-    "acceptance": "recall@5, recall@10, precision@5, MRR, citation correctness and duplicate rate@10 match hand-worked cases; a quote not found exactly once fails the build",
+    "acceptance": "a search returns each group once at its best member's rank, with the other members listed after filters; the duplicate rate is lower with collapsing on; top-k is a heap over groups keyed by the best member's fused score, ties by that member's chunk id",
     "passes": false
   },
   {
@@ -172,7 +172,7 @@
     "card": "08",
     "title": "Agent limits and the scripted-model eval",
     "spec": "7, 8",
-    "acceptance": "the per-run cap, monthly cap, turn limit and `search`-call cap have defaults and cannot be switched off; a scripted run finishes with valid citations and says `not in the corpus` for an unanswerable question",
+    "acceptance": "the per-run cap, monthly cap, turn limit and `search`-call cap have defaults and cannot be switched off; `filingstrawl ask` runs it; a scripted run finishes with valid citations and says `not in the corpus` for an unanswerable question",
     "passes": false
   },
   {
