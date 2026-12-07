@@ -76,11 +76,19 @@
     "card": "05",
     "title": "Index directory, manifest and atomic switch",
     "spec": "4",
-    "acceptance": "a build writes a new directory and swaps `CURRENT`; a failed build leaves the old index; only the new and the previous build are kept; an unchanged document is skipped; a version change rebuilds; the manifest records per document whether it has vectors; a build without a key keeps the vectors of unchanged documents, and a build with a key fills in missing ones; the `Embedder` port and a fake embedder exist here; the token ceiling (default 2,000,000, never switched off, only raised) stops a build before the first paid call; `filingstrawl index` runs it",
+    "acceptance": "a build writes a new directory and swaps `CURRENT`; a failed build leaves the old index; only the new and the previous build are kept; an unchanged document is skipped; a change to the extractor, chunker or embedding version rebuilds; the manifest records per document whether it has vectors; vectors are keyed by fingerprint and model, so a rebuild never embeds the same text twice; the index lives in `.filingstrawl/index/`; a build without a key keeps the vectors of unchanged documents, and a build with a key fills in missing ones; the `Embedder` port and a fake embedder exist here; the token ceiling (default 10,000,000; any positive number can be set, and it cannot be switched off) stops a build before the first paid call; `filingstrawl index` runs it",
     "passes": false
   },
   {
     "id": "f11",
+    "card": "05",
+    "title": "Voyage embedder adapter",
+    "spec": "5 Ranking, 4",
+    "acceptance": "the adapter reads `VOYAGE_API_KEY`, asks for `voyage-4` with 512-dimension 8-bit vectors, parses a recorded response in tests, and a failed call raises with the error; it is the only module that imports the Voyage client",
+    "passes": false
+  },
+  {
+    "id": "f12",
     "card": "06",
     "title": "Eval scorer and metrics, written before the first ranker",
     "spec": "8 Question set, Metrics",
@@ -88,23 +96,23 @@
     "passes": false
   },
   {
-    "id": "f12",
+    "id": "f13",
     "card": "06",
     "title": "Frozen snapshot and committed vectors",
     "spec": "8 In CI",
-    "acceptance": "generated once from the fetched corpus and an embedding key, then committed; the eval runs with no network or key, and the `dev` scores are repeatable; a missing vector or a changed `extractor_version` fails the build",
-    "passes": false
-  },
-  {
-    "id": "f13",
-    "card": "06",
-    "title": "BM25 ranker",
-    "spec": "5 Ranking",
-    "acceptance": "scores match a hand-computed example; IDF is never negative, so a matching chunk always scores above 0; a chunk with score 0 gets no rank; the scorer reports its `dev` scores; filters apply before ranking",
+    "acceptance": "generated once from the fetched corpus and an embedding key (through the real adapter), then committed, with vectors for the `dev` and `test` questions; every one of the 60 quotes is found exactly once in the snapshot's canonical text, checked before the first ranker is built; the eval runs with no network or key, and the `dev` scores are repeatable; a missing vector or a changed `extractor_version` fails the build",
     "passes": false
   },
   {
     "id": "f14",
+    "card": "06",
+    "title": "BM25 ranker",
+    "spec": "5 Ranking",
+    "acceptance": "scores match a hand-computed example with `k1 = 1.2`, `b = 0.75` and a lowercased letters-and-digits tokeniser; IDF is never negative, so a matching chunk always scores above 0; a chunk with score 0 gets no rank; the scorer reports its `dev` scores; filters apply before ranking",
+    "passes": false
+  },
+  {
+    "id": "f15",
     "card": "06",
     "title": "Vector ranker over the Embedder port",
     "spec": "4, 5",
@@ -112,7 +120,7 @@
     "passes": false
   },
   {
-    "id": "f15",
+    "id": "f16",
     "card": "06",
     "title": "Reciprocal rank fusion and top-k",
     "spec": "5 Ranking",
@@ -120,7 +128,7 @@
     "passes": false
   },
   {
-    "id": "f16",
+    "id": "f17",
     "card": "06",
     "title": "search, get_passage and list_filings",
     "spec": "5",
@@ -128,15 +136,15 @@
     "passes": false
   },
   {
-    "id": "f17",
+    "id": "f18",
     "card": "07",
     "title": "Fingerprint groups",
     "spec": "3, 6",
-    "acceptance": "chunks with matching fingerprints share a group; groups are built in filing-date then id order and do not chain; groups are stored with the index, rebuilt over all chunks on every build, and a version change in the dedup rule rebuilds the index",
+    "acceptance": "chunks with matching fingerprints share a group; groups are built in filing-date then id order and do not chain; groups are stored with the index, rebuilt over all chunks on every build, and the dedup version is recorded in the manifest, and changing it re-derives only the groups",
     "passes": false
   },
   {
-    "id": "f18",
+    "id": "f19",
     "card": "07",
     "title": "Near-duplicates: MinHash, LSH and the numbers rule",
     "spec": "6",
@@ -144,7 +152,7 @@
     "passes": false
   },
   {
-    "id": "f19",
+    "id": "f20",
     "card": "07",
     "title": "Collapsed hits",
     "spec": "5, 6",
@@ -152,7 +160,7 @@
     "passes": false
   },
   {
-    "id": "f20",
+    "id": "f21",
     "card": "08",
     "title": "Baseline gate in CI",
     "spec": "8 In CI",
@@ -160,7 +168,7 @@
     "passes": false
   },
   {
-    "id": "f21",
+    "id": "f22",
     "card": "08",
     "title": "Agent tools and the citation check",
     "spec": "7",
@@ -168,7 +176,7 @@
     "passes": false
   },
   {
-    "id": "f22",
+    "id": "f23",
     "card": "08",
     "title": "Agent limits and the scripted-model eval",
     "spec": "7, 8",
@@ -176,7 +184,7 @@
     "passes": false
   },
   {
-    "id": "f23",
+    "id": "f24",
     "card": "09",
     "title": "README example and numbers",
     "spec": "10",
@@ -184,7 +192,7 @@
     "passes": false
   },
   {
-    "id": "f24",
+    "id": "f25",
     "card": "10",
     "title": "Release and write-up",
     "spec": "10",

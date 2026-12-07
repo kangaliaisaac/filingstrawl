@@ -17,12 +17,12 @@ Before any step: `./init.sh` syncs the environment, runs the gates and prints th
 |---|---|---|---|---|
 | 03 | Plan (this step) | n/a | none | `plan.md` and `feature_list.json` exist and the open spec findings are fixed |
 | 04 | Ingestion from EDGAR | 1, 2 | f01 to f05 | filings and documents for the corpus are fetched within the SEC's rules, cached on disk, and the corpus meets its requirements |
-| 05 | Index | 3, 4 | f06 to f10 | a document becomes canonical text, sections and chunks; an index builds, is replaced atomically and skips unchanged documents |
-| 06 | Rank | 4, 5, 8 | f11 to f16 | the eval scorer and its frozen snapshot exist first, so the `dev` scores run offline; `search`, `get_passage` and `list_filings` work with BM25, embeddings and fusion, and the same query always returns the same list |
-| 07 | Dedup | 3, 5, 6 | f17 to f19 | near-duplicate chunks collapse into groups at index time and search returns each group once |
-| 08 | Retrieval eval in CI and the thin agent | 7, 8 | f20 to f22 | the eval gates `dev` in CI against the committed baseline with no network and reports `test`; the agent answers with valid citations or says `not in the corpus` |
-| 09 | Review | all | f23 | the README example runs as a test and shows the eval's numbers; spec and code agree |
-| 10 | Ship and write-up | 10 | f24 | `v0.1.0` is tagged and the write-up says what made retrieval better and by how much |
+| 05 | Index | 3, 4, 5 | f06 to f11 | a document becomes canonical text, sections and chunks; an index builds, is replaced atomically and skips unchanged documents |
+| 06 | Rank | 4, 5, 8 | f12 to f17 | the eval scorer and its frozen snapshot exist first, so the `dev` scores run offline; `search`, `get_passage` and `list_filings` work with BM25, embeddings and fusion, and the same query always returns the same list |
+| 07 | Dedup | 3, 5, 6 | f18 to f20 | near-duplicate chunks collapse into groups at index time and search returns each group once |
+| 08 | Retrieval eval in CI and the thin agent | 7, 8 | f21 to f23 | the eval gates `dev` in CI against the committed baseline with no network and reports `test`; the agent answers with valid citations or says `not in the corpus` |
+| 09 | Review | all | f24 | the README example runs as a test and shows the eval's numbers; spec and code agree |
+| 10 | Ship and write-up | 10 | f25 | `v0.1.0` is tagged and the write-up says what made retrieval better and by how much |
 
 Later cards follow the release.
 
@@ -33,7 +33,7 @@ Ingestion comes first because everything reads its documents. The index needs ca
 ## Choices to keep
 
 - Raw documents are cached under `.filingstrawl/`, which `.gitignore` excludes wherever it is created. The cache is passed in, so a test uses an in-memory one.
-- The index is a directory of files; no database. The whole index is read into memory when searching. An index build stops at 2,000,000 embedding tokens unless the ceiling is raised; it cannot be switched off.
+- The index is a directory of files; no database. The whole index is read into memory when searching. The index lives in `.filingstrawl/index/`. An index build stops at 10,000,000 embedding tokens unless the ceiling is set higher; it cannot be switched off. The corpus is probably several million tokens, so the first full build may need a raise.
 - `loomcore` is a git dependency pinned to `v0.1.0` (no PyPI release). It is used only in the agent step, and the engine does not import it.
 - The Voyage API sits behind the `Embedder` port, introduced with the index in card 05 together with a fake for tests; core code never imports the API. Embeddings stay in only if they improve the `dev` scores. If they do not, the repo ships BM25 only and says so.
 - Agent defaults (spec section 7), none switchable off: cost cap per run $0.50, cost cap per month $10, turn limit 12, at most 6 `search` calls per run. They change only in a PR that says why.
