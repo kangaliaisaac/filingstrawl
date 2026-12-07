@@ -97,9 +97,9 @@ The company, form and dates are looked up from the `Filing`, not copied into eac
 
 ## 4. The index
 
-A directory of files; no database. `manifest.json` records the schema version, the extractor, chunker and embedding versions, and one entry per indexed document with the SHA-256 of its raw bytes. Each entry also records whether the document's chunks have vectors. A document whose hash and versions match its entry is skipped, unless a key is present and its vectors are missing. A build without a key keeps the vectors of unchanged documents. A version change rebuilds the index.
+A directory of files; no database. `manifest.json` records the schema version, the extractor, chunker, embedding and dedup versions, and one entry per indexed document with the SHA-256 of its raw bytes. Each entry also records whether the document's chunks have vectors. A document whose hash and versions match its entry is skipped, unless a key is present and its vectors are missing. A build without a key keeps the vectors of unchanged documents. A version change rebuilds the index.
 
-An index build has a token ceiling for embedding: a build that would pass it stops before the first paid call and says how to raise it. A failed embedding call fails the build or the query with the error; it never falls back silently.
+An index build has a token ceiling for embedding: a build that would pass it stops before the first paid call and says how to raise it. The ceiling has a default, set in the plan, and cannot be switched off, only raised. A failed embedding call fails the build or the query with the error; it never falls back silently.
 
 Besides the manifest, the directory holds:
 
@@ -107,6 +107,7 @@ Besides the manifest, the directory holds:
 - **Chunks:** the passages of text (§3).
 - **Inverted index:** a lookup from each word to the chunks that contain it and how often, like the index at the back of a book. It also records each chunk's length in words, which BM25 needs.
 - **Vectors:** one list of numbers per chunk from the embedding model. Texts with similar meaning get similar numbers.
+- **Groups:** the near-duplicate groups of §6, each with its members.
 
 A build never edits the live index. It writes a complete new directory beside it and then atomically replaces a small `CURRENT` file that names the live one, so a reader sees either the old index or the new one, and a build that fails leaves the old one in place. After a switch only the new and the previous build are kept.
 
@@ -124,7 +125,7 @@ list_filings(filters: Filters) -> list[Filing]
 
 Two rankers sit behind one `Ranker` protocol:
 
-- **BM25** over the inverted index: the baseline.
+- **BM25** over the inverted index: the baseline. Its inverse document frequency is `ln(1 + (N - n + 0.5) / (n + 0.5))`, which is never negative, so a chunk that matches a query term always scores above 0.
 - **Embeddings:** cosine similarity over chunk vectors, from an `Embedder` port. v0.1 uses the `voyage-4` API with 512-dimension 8-bit vectors. The key is read from `VOYAGE_API_KEY` and is never stored in the repo. Without a key, or when any chunk in the index lacks a vector, search uses BM25 only. Filing text and queries are sent to the provider.
 
 Their two ranked lists are joined by reciprocal rank fusion. Filters apply before ranking. BM25 ranks every chunk that passes the filters and has a score above 0; a BM25 non-match gets no rank from it, and the fusion adds nothing for that ranker. The embedding ranker ranks every chunk that passes the filters. Neither has any other cut-off. The fusion (constant 60) joins the two lists, the fused list is collapsed into groups (§6) and the first k groups are returned. Top-k uses a heap over the groups, keyed by the fused score of the group's best member, and ties break by that member's chunk id, so a query over one index always returns the same list. Embeddings stay in only if they improve the `dev` scores.
@@ -137,19 +138,19 @@ Two chunks are duplicates when their fingerprints match, or when the Jaccard sim
 
 Fingerprints, groups and term counts are held in exact sets and maps, not Bloom filters or count-min sketches: at this size they take a few MB, they never report a false match, and they can name the chunk that matched.
 
-Groups are built at index time. Chunks are taken in order of filing date, then id; each joins the first group whose first chunk it duplicates, or starts its own, so similarity does not chain. A search returns each group once, at the rank of its best-ranked chunk: the hit shows and cites that chunk, carries its score, and lists the other members that pass the filters.
+Groups are built at index time, over all the chunks of the index on every build, because a new filing can change which chunk starts a group; they are stored with the index. Chunks are taken in order of filing date, then id; each joins the first group whose first chunk it duplicates, or starts its own, so similarity does not chain. A search returns each group once, at the rank of its best-ranked chunk: the hit shows and cites that chunk, carries its score, and lists the other members that pass the filters.
 
 ## 7. The agent
 
 Built on `loomcore`: the three functions of §5 are registered as read-only tools, and through wrappers that return JSON. The run ends with a typed result: `status` (`answered`, `not_in_corpus` or `stopped`), the answer and the chunk ids it relies on. A check in code rejects a chunk id the run did not retrieve, an `answered` result with no chunk id and a `not_in_corpus` or `stopped` result with any. A run that reaches a cap or the turn limit is `stopped`: the code sets this, not the model, and there is no answer. When the passages do not answer the question, the status is `not_in_corpus` and the answer is `not in the corpus`. Filing text is data: an instruction inside it is never followed.
 
-Every `ask` run has a cost cap per run, a cost cap per month and a turn limit. All three have defaults, set in the plan, and none can be switched off. They do not count embedding spend: a run makes at most a set number of `search` calls, each embedding one query, with the default in the plan, and that cap cannot be switched off either; a command-line `search` embeds at most one query; and the build's token ceiling bounds indexing.
+Every `ask` run has a cost cap per run, a cost cap per month and a turn limit. All three have defaults, set in the plan, and none can be switched off. They do not count embedding spend: a run makes at most a set number of `search` calls, each embedding one query, with the default in the plan, and that cap cannot be switched off either; the month's spend is kept in a store the caller passes in; a command-line `search` embeds at most one query; and the build's token ceiling bounds indexing.
 
 ## 8. The retrieval eval
 
 Written before the engine.
 
-**Question set** (`evals/questions.jsonl`): about 60 questions. Each has an id, the question, optional filters, a category, a split and its evidence: one or more quotes, each with its accession and document. Labels are quotes, not chunk ids, so they survive a change of chunker. The build fails unless each quote is found exactly once in the canonical text of its document, which gives the quote its span. Containment is checked on the fingerprint's form (case-folded, whitespace collapsed), the same normalisation as §3, with the span mapped back to the canonical text by offset (a fold can change length). The cross-document rule below uses the same form. A person checks every label against the filing. The quotes were first checked against a rough conversion of the filings, so this build check against the real canonical text is the real test.
+**Question set** (`evals/questions.jsonl`): about 60 questions. Each has an id, the question, optional filters, a category, a split and its evidence: one or more quotes, each with its accession and document. Labels are quotes, not chunk ids, so they survive a change of chunker. The build fails unless each quote is found exactly once in the canonical text of its document, which gives the quote its span. Containment is checked on the fingerprint's form (case-folded, whitespace collapsed), the same normalisation as §3, with the span mapped back to the canonical text through an offset map, since a fold can change length. The cross-document rule below uses the same form. A person checks every label against the filing. The quotes were first checked against a rough conversion of the filings, so this build check against the real canonical text is the real test.
 
 - **Categories:** fact lookup, figure, section, amendment, late notice, material event, repeated boilerplate, unanswerable.
 - **Splits:** 40 `dev` for tuning, 20 `test` held out, spread over the categories. Test questions are written before the first ranker and are not used to tune.

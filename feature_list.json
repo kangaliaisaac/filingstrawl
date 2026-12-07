@@ -76,7 +76,7 @@
     "card": "05",
     "title": "Index directory, manifest and atomic switch",
     "spec": "4",
-    "acceptance": "a build writes a new directory and swaps `CURRENT`; a failed build leaves the old index; only the new and the previous build are kept; an unchanged document is skipped; a version change rebuilds; the manifest records per document whether it has vectors; a build without a key keeps the vectors of unchanged documents, and a build with a key fills in missing ones; the token ceiling stops a build before the first paid call; `filingstrawl index` runs it",
+    "acceptance": "a build writes a new directory and swaps `CURRENT`; a failed build leaves the old index; only the new and the previous build are kept; an unchanged document is skipped; a version change rebuilds; the manifest records per document whether it has vectors; a build without a key keeps the vectors of unchanged documents, and a build with a key fills in missing ones; the `Embedder` port and a fake embedder exist here; the token ceiling (default 2,000,000, never switched off, only raised) stops a build before the first paid call; `filingstrawl index` runs it",
     "passes": false
   },
   {
@@ -90,21 +90,29 @@
   {
     "id": "f12",
     "card": "06",
-    "title": "BM25 ranker",
-    "spec": "5 Ranking",
-    "acceptance": "scores match a hand-computed example; a chunk with score 0 gets no rank; the scorer reports its `dev` scores; filters apply before ranking",
+    "title": "Frozen snapshot and committed vectors",
+    "spec": "8 In CI",
+    "acceptance": "generated once from the fetched corpus and an embedding key, then committed; the eval runs with no network or key, and the `dev` scores are repeatable; a missing vector or a changed `extractor_version` fails the build",
     "passes": false
   },
   {
     "id": "f13",
     "card": "06",
-    "title": "Embedder port and vector ranker",
+    "title": "BM25 ranker",
+    "spec": "5 Ranking",
+    "acceptance": "scores match a hand-computed example; IDF is never negative, so a matching chunk always scores above 0; a chunk with score 0 gets no rank; the scorer reports its `dev` scores; filters apply before ranking",
+    "passes": false
+  },
+  {
+    "id": "f14",
+    "card": "06",
+    "title": "Vector ranker over the Embedder port",
     "spec": "4, 5",
     "acceptance": "a fake embedder gives cosine ranking; without a key or with a missing vector, search uses BM25 only and says which rankers ran; a failed embedding call fails with the error",
     "passes": false
   },
   {
-    "id": "f14",
+    "id": "f15",
     "card": "06",
     "title": "Reciprocal rank fusion and top-k",
     "spec": "5 Ranking",
@@ -112,7 +120,7 @@
     "passes": false
   },
   {
-    "id": "f15",
+    "id": "f16",
     "card": "06",
     "title": "search, get_passage and list_filings",
     "spec": "5",
@@ -120,15 +128,15 @@
     "passes": false
   },
   {
-    "id": "f16",
+    "id": "f17",
     "card": "07",
     "title": "Fingerprint groups",
     "spec": "3, 6",
-    "acceptance": "chunks with matching fingerprints share a group; groups are built in filing-date then id order and do not chain",
+    "acceptance": "chunks with matching fingerprints share a group; groups are built in filing-date then id order and do not chain; groups are stored with the index, rebuilt over all chunks on every build, and a version change in the dedup rule rebuilds the index",
     "passes": false
   },
   {
-    "id": "f17",
+    "id": "f18",
     "card": "07",
     "title": "Near-duplicates: MinHash, LSH and the numbers rule",
     "spec": "6",
@@ -136,19 +144,11 @@
     "passes": false
   },
   {
-    "id": "f18",
+    "id": "f19",
     "card": "07",
     "title": "Collapsed hits",
     "spec": "5, 6",
     "acceptance": "a search returns each group once at its best member's rank, with the other members listed after filters; the duplicate rate is lower with collapsing on; top-k is a heap over groups keyed by the best member's fused score, ties by that member's chunk id",
-    "passes": false
-  },
-  {
-    "id": "f19",
-    "card": "08",
-    "title": "Frozen snapshot and committed vectors",
-    "spec": "8 In CI",
-    "acceptance": "the eval runs with no network or key; a missing vector or a changed `extractor_version` fails the build",
     "passes": false
   },
   {
@@ -172,7 +172,7 @@
     "card": "08",
     "title": "Agent limits and the scripted-model eval",
     "spec": "7, 8",
-    "acceptance": "the per-run cap, monthly cap, turn limit and `search`-call cap have defaults and cannot be switched off; `filingstrawl ask` runs it; a scripted run finishes with valid citations and says `not in the corpus` for an unanswerable question",
+    "acceptance": "the per-run cap, monthly cap, turn limit and `search`-call cap have defaults and cannot be switched off; a scripted run that hits each of them ends `stopped` with no answer; a scripted passage that holds an instruction is not obeyed; the month's spend persists in a store passed in; `filingstrawl ask` runs it; a scripted run finishes with valid citations and says `not in the corpus` for an unanswerable question",
     "passes": false
   },
   {
