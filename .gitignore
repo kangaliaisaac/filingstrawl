@@ -221,3 +221,6 @@ __marimo__/
 
 # Per-developer Claude Code settings (the push hook and local paths); never committed.
 .claude/settings.local.json
+
+# Raw SEC documents cached by accession number and document name, and the local index (spec: local cache, index); never committed.
+.filingstrawl/
