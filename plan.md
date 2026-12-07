@@ -33,7 +33,7 @@ Ingestion comes first because everything reads its documents. The index needs ca
 ## Choices to keep
 
 - Raw documents are cached under `.filingstrawl/`, which `.gitignore` excludes wherever it is created. The cache is passed in, so a test uses an in-memory one.
-- The index is a directory of files; no database. The whole index is read into memory when searching. The index lives in `.filingstrawl/index/`. An index build stops at 10,000,000 embedding tokens unless the ceiling is set to another positive number; it cannot be switched off. The corpus is probably several million tokens, so the first full build may need a raise.
+- The index is a directory of files; no database. The whole index is read into memory when searching. The index lives in `.filingstrawl/index/`. An index build stops at 10,000,000 embedding tokens unless the ceiling is set to another positive number; it cannot be switched off. The corpus is roughly 10 million tokens, so the first full build may need a raise.
 - `loomcore` is a git dependency pinned to `v0.1.0` (no PyPI release). It is used only in the agent step, and the engine does not import it.
 - The Voyage API sits behind the `Embedder` port, introduced with the index in card 05 together with a fake for tests; core code never imports the API. Embeddings stay in only if they improve the `dev` scores. If they do not, the repo ships BM25 only and says so.
 - Agent defaults (spec section 7), none switchable off: cost cap per run $0.50, cost cap per month $10, turn limit 12, at most 6 `search` calls per run. They change only in a PR that says why.
