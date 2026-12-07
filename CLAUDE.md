@@ -13,7 +13,7 @@ uv run --no-sync pytest
 ./init.sh                        # sync, run all gates, print the next unfinished feature
 ```
 
-Needs `uv`, `gitleaks` and `pre-commit` on the PATH; run `pre-commit install` once.
+Needs `uv`, `gitleaks`, `jq` and `pre-commit` on the PATH; run `pre-commit install` once.
 
 ## Rules
 
@@ -27,5 +27,5 @@ Needs `uv`, `gitleaks` and `pre-commit` on the PATH; run `pre-commit install` on
 - The spec is the contract. If the code needs to differ, change the spec in the same PR and say why.
 - One feature per step, and each step ends mergeable. Take the next unfinished entry in `feature_list.json`; flip its `passes` to true only when its acceptance test is green.
 - Public data only. Never commit secrets, API keys, tokens, personal data or licensed data. Commits use the GitHub noreply address.
-- The SEC fetcher sends a `User-Agent` read from `FILINGSTRAWL_USER_AGENT` and refuses to start without it. Keep requests under 5 a second.
+- The SEC fetcher sends a `User-Agent` read from `FILINGSTRAWL_USER_AGENT` and refuses to start without it. Keep requests to at most 5 a second.
 - Branches are named `ikangalia/card-<number>/<topic>`. The owner reviews and merges every PR.
