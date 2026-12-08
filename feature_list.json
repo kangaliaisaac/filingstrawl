@@ -84,7 +84,7 @@
     "card": "05",
     "title": "Voyage embedder adapter",
     "spec": "5 Ranking, 4",
-    "acceptance": "the adapter reads `VOYAGE_API_KEY`, asks for `voyage-4` with 512-dimension 8-bit vectors and sets the input type (query for questions, document for chunks), which is part of the embedding identity, parses a recorded response in tests, and a failed call raises with the error; it is the only module that imports the Voyage client",
+    "acceptance": "the adapter reads `VOYAGE_API_KEY`, asks for `voyage-4` with 512-dimension 8-bit vectors and sets the input type (query for questions, document for chunks), which is part of the embedding identity, parses a recorded response in tests, and a failed call raises with the error; it is the only module that talks to Voyage",
     "passes": false
   },
   {
