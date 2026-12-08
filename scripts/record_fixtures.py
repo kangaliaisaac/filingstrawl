@@ -4,6 +4,8 @@ Run once from the repo root, with FILINGSTRAWL_USER_AGENT set to your name and a
 contact address:  uv run python scripts/record_fixtures.py
 If no company in the corpus filed a 10-K with an EX-13, add the argument `ex13` to
 record one from another company (spec section 10 allows a recorded real response).
+The argument `voyage` records one real Voyage embeddings answer (needs VOYAGE_API_KEY;
+the key is sent to Voyage and stored nowhere).
 The argument `documents` records the real documents the text, section and chunk tests
 read, into tests/fixtures/docs/ (large ones cut after a stated number of bytes).
 
@@ -15,6 +17,7 @@ hold only public EDGAR data; the User-Agent is sent to the SEC and stored nowher
 import json
 import os
 import sys
+import time
 from datetime import date
 from pathlib import Path
 
@@ -37,6 +40,7 @@ from filingstrawl.fetch import (
     urllib_transport,
     user_agent_from_env,
 )
+from filingstrawl.voyage import VoyageEmbedder, urllib_post
 
 CIKS = [
     93410,
@@ -178,7 +182,25 @@ def record_documents(fetcher: Fetcher) -> None:
         print("recorded", target, len(data[:kept]), "of", len(data), "bytes")
 
 
+def record_voyage() -> None:
+    """One real answer of the Voyage embeddings API, for three short texts."""
+    key = os.environ.get("VOYAGE_API_KEY", "")
+    voyage = VoyageEmbedder(key, urllib_post, time.sleep)
+    texts = [
+        "Net sales increased 4%.",
+        "Item 1A. Risk Factors",
+        "We restated our results.",
+    ]
+    body = voyage.request(texts, "document")
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "voyage_response.json").write_bytes(body)
+    print("recorded", len(body), "bytes for", len(texts), "texts")
+
+
 def main() -> None:
+    if sys.argv[1:] == ["voyage"]:
+        record_voyage()
+        return
     fetcher = Fetcher(user_agent_from_env(os.environ), urllib_transport, SystemClock())
     OUT.mkdir(parents=True, exist_ok=True)
     if sys.argv[1:] == ["documents"]:

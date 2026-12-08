@@ -130,13 +130,13 @@ class Fetcher:
         return self._transport(url, self._headers)
 
 
-def urllib_transport(url: str, headers: Mapping[str, str]) -> tuple[int, bytes]:
-    """The real network: HTTP errors come back as statuses, gzip is undone.
+def send(request: urllib.request.Request) -> tuple[int, bytes]:
+    """The real network: HTTP errors come back as statuses (with their body), gzip is
+    undone.
 
     Anything that stops an answer arriving (no route, a timeout, a cut connection,
-    a corrupt gzip body) becomes NETWORK_ERROR, so the fetcher retries it.
+    a corrupt gzip body) becomes NETWORK_ERROR, so that it is retried.
     """
-    request = urllib.request.Request(url, headers=dict(headers))
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             body = response.read()
@@ -144,10 +144,16 @@ def urllib_transport(url: str, headers: Mapping[str, str]) -> tuple[int, bytes]:
                 body = gzip.decompress(body)
             return response.status, body
     except urllib.error.HTTPError as error:
-        error.close()
-        return error.code, b""
+        try:
+            return error.code, error.read() if error.fp else b""
+        finally:
+            error.close()
     except (OSError, http.client.HTTPException, EOFError, zlib.error) as error:
         return NETWORK_ERROR, f"{type(error).__name__}: {error}".encode()
+
+
+def urllib_transport(url: str, headers: Mapping[str, str]) -> tuple[int, bytes]:
+    return send(urllib.request.Request(url, headers=dict(headers)))
 
 
 def list_filings(

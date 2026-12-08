@@ -3,6 +3,7 @@
 import argparse
 import os
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
@@ -29,6 +30,7 @@ from filingstrawl.fetch import (
     user_agent_from_env,
 )
 from filingstrawl.index import MissingDocumentError, build_index
+from filingstrawl.voyage import VoyageEmbedder, urllib_post
 
 
 def _positive(text: str) -> int:
@@ -119,8 +121,9 @@ def _fetch(
 
 
 def embedder_from_env(environ: Mapping[str, str]) -> Embedder | None:
-    """The embedder to use: none without a key, so the index has no vectors."""
-    return None  # the Voyage adapter is wired in here when VOYAGE_API_KEY is set
+    """Voyage when a key is set; without one there is no embedder and no vectors."""
+    key = environ.get("VOYAGE_API_KEY", "").strip()
+    return VoyageEmbedder(key, urllib_post, time.sleep) if key else None
 
 
 def _index(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) -> int:

@@ -1,5 +1,6 @@
 import gzip
 import http.client
+import io
 import urllib.error
 from collections.abc import Callable
 from email.message import Message
@@ -54,6 +55,15 @@ def test_a_plain_body_comes_back_with_its_status(
 def test_a_gzip_body_is_decoded(monkeypatch: pytest.MonkeyPatch) -> None:
     serve(monkeypatch, Answer(gzip.compress(b"hello"), "gzip"))
     assert urllib_transport(URL, HEADERS) == (200, b"hello")
+
+
+def test_an_http_error_keeps_its_body(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refused() -> Exception:
+        body = io.BytesIO(b'{"detail": "bad key"}')
+        return urllib.error.HTTPError(URL, 401, "Unauthorized", Message(), body)
+
+    serve(monkeypatch, refused)
+    assert urllib_transport(URL, HEADERS) == (401, b'{"detail": "bad key"}')
 
 
 def test_an_http_error_comes_back_as_its_status(
