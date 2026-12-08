@@ -130,6 +130,15 @@ def history_with(**changes: object) -> dict[str, Any]:
         history_with(form=["10-K"]),  # the other columns are longer
         history_with(filingDate=[None] * 8),
         history_with(filingDate=["not a date"] * 8),
+        {
+            **json.loads(fixture_bytes("submissions.json")),
+            "filings": {
+                **json.loads(fixture_bytes("submissions.json"))["filings"],
+                "files": [
+                    {"name": "a.json", "filingFrom": "x", "filingTo": "2019-01-01"}
+                ],
+            },
+        },
     ],
 )
 def test_a_history_of_the_wrong_shape_is_refused_with_a_named_error(
@@ -151,3 +160,15 @@ def test_an_older_history_file_of_the_wrong_shape_is_refused() -> None:
             CHEVRON,
             filters(NEEDED_FORMS, EVER),
         )
+
+
+def test_a_malformed_older_file_date_is_refused_whatever_the_date_range() -> None:
+    history = json.loads(fixture_bytes("submissions.json"))
+    history["filings"]["files"][0]["filingFrom"] = "x"
+
+    def serve(_url: str) -> Mapping[str, Any]:
+        return cast("Mapping[str, Any]", history)
+
+    corpus = (date(2024, 1, 1), date(2025, 12, 31))  # after the file's 2019 range
+    with pytest.raises(MalformedHistoryError, match="'x' is not a date"):
+        list_filings(serve, CHEVRON, filters(NEEDED_FORMS, corpus))

@@ -53,6 +53,8 @@ def _fetch_company(
     except (EdgarError, MalformedHistoryError) as error:
         _report(f"skipped company {cik}: {error}")
         return 1, 0
+    if not filings:
+        _report(f"company {cik}: no filings match those forms and dates")
     skipped = 0
     for filing in filings:
         try:

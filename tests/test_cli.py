@@ -247,3 +247,20 @@ def test_a_history_of_the_wrong_shape_skips_the_company_without_a_traceback(
     assert "skipped company 93410: unexpected response" in capsys.readouterr().err
     assert asked(wire).index(SUBMISSIONS) < asked(wire).index(SECOND)
     assert out.count("\n") == 1  # the second company was still fetched
+
+
+def test_a_company_with_no_matching_filings_says_so_and_exits_zero(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["fetch", "--cik", "93410", "--form", "S-1", "--from", "2019-01-01"]
+    argv += ["--to", "2019-12-31", "--cache-dir", str(tmp_path)]
+    wire = transport()
+    out = io.StringIO()
+
+    assert run(argv, AGENT, wire, FakeClock(), out) == 0
+
+    assert (
+        "company 93410: no filings match those forms and dates"
+        in capsys.readouterr().err
+    )
+    assert out.getvalue() == ""

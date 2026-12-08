@@ -106,6 +106,7 @@ def index_name(filing: Filing) -> str:
     return f"{filing.accession}-index.htm"
 
 
+# The order is the unpacking order in parse_filings.
 BLOCK_COLUMNS = (
     "form",
     "filingDate",
@@ -147,6 +148,9 @@ def check_history(history: object) -> Mapping[str, Any]:
     files = filings.get("files")
     if not isinstance(files, list) or not all(_is_file_entry(f) for f in files):
         raise MalformedHistoryError("the list of older history files is malformed")
+    for entry in files:  # whatever the filters, the same history gets the same verdict
+        _day(entry["filingFrom"])
+        _day(entry["filingTo"])
     check_block(filings.get("recent"))
     return history
 
@@ -162,11 +166,11 @@ def older_history_names(
     history: Mapping[str, Mapping[str, Any]], filters: Filters
 ) -> list[str]:
     """The older-history files that can hold filings in the filters' date range."""
-    start, end = filters.start.isoformat(), filters.end.isoformat()
     return [
         older["name"]
         for older in history["filings"]["files"]
-        if older["filingTo"] >= start and older["filingFrom"] <= end
+        if _day(older["filingTo"]) >= filters.start
+        and _day(older["filingFrom"]) <= filters.end
     ]
 
 
@@ -174,14 +178,7 @@ def parse_filings(
     block: Mapping[str, Sequence[str]], cik: int, company: str, filters: Filters
 ) -> list[Filing]:
     """The filings of one history block (parallel arrays) that match the filters."""
-    rows = zip(
-        block["form"],
-        block["filingDate"],
-        block["reportDate"],
-        block["accessionNumber"],
-        block["primaryDocument"],
-        strict=True,
-    )
+    rows = zip(*(block[column] for column in BLOCK_COLUMNS), strict=True)
     return [
         Filing(
             cik=cik,
