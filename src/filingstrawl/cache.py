@@ -42,12 +42,16 @@ class DiskCache:
         path = self._root / accession / name
         path.parent.mkdir(parents=True, exist_ok=True)
         # A unique temporary name, so a link or a second run cannot interfere.
-        with tempfile.NamedTemporaryFile(
+        handle = tempfile.NamedTemporaryFile(  # noqa: SIM115 - closed below
             dir=path.parent, suffix=".part", delete=False
-        ) as handle:
-            handle.write(data)
+        )
         partial = Path(handle.name)
         try:
+            with handle:
+                handle.write(data)
+            partial.chmod(
+                0o644
+            )  # a temporary file is private; a cached document is not
             partial.replace(path)
         finally:
             partial.unlink(missing_ok=True)

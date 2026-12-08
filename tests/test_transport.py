@@ -80,11 +80,15 @@ def test_a_failure_before_an_answer_is_a_network_error(
     monkeypatch: pytest.MonkeyPatch, failure: Callable[[], Exception]
 ) -> None:
     serve(monkeypatch, failure)
-    assert urllib_transport(URL, HEADERS) == (NETWORK_ERROR, b"")
+    status, body = urllib_transport(URL, HEADERS)
+    assert status == NETWORK_ERROR
+    assert type(failure()).__name__.encode() in body
 
 
 def test_a_corrupt_gzip_body_is_a_network_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     serve(monkeypatch, Answer(b"not gzip at all", "gzip"))
-    assert urllib_transport(URL, HEADERS) == (NETWORK_ERROR, b"")
+    status, body = urllib_transport(URL, HEADERS)
+    assert status == NETWORK_ERROR
+    assert b"BadGzipFile" in body

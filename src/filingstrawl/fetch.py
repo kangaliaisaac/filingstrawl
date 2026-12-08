@@ -39,7 +39,7 @@ class MissingUserAgentError(RuntimeError):
 
 
 # Not an HTTP status: the request never got an answer (no route, timeout, a cut or
-# garbled body). It is retried like a refusal.
+# garbled body). It is retried like a refusal; the body carries the reason.
 NETWORK_ERROR = 599
 
 
@@ -106,13 +106,16 @@ class Fetcher:
             retryable = status in RETRY_STATUSES or status >= 500  # noqa: PLR2004
             wait = next(waits, None) if retryable else None
             if wait is None:
-                raise EdgarError(url, status)
+                reason = (
+                    body.decode("utf-8", "replace") if status == NETWORK_ERROR else ""
+                )
+                raise EdgarError(url, status, reason)
             self._clock.sleep(wait)
 
     def get_json(self, url: str) -> Mapping[str, Any]:
         try:
             result: Mapping[str, Any] = json.loads(self.get(url))
-        except json.JSONDecodeError as error:
+        except ValueError as error:  # bad JSON text, or bytes that are not UTF-8
             raise EdgarError(url, 200, "the body is not JSON") from error
         return result
 
@@ -141,8 +144,8 @@ def urllib_transport(url: str, headers: Mapping[str, str]) -> tuple[int, bytes]:
     except urllib.error.HTTPError as error:
         error.close()
         return error.code, b""
-    except OSError, http.client.HTTPException, EOFError, zlib.error:
-        return NETWORK_ERROR, b""
+    except (OSError, http.client.HTTPException, EOFError, zlib.error) as error:
+        return NETWORK_ERROR, f"{type(error).__name__}: {error}".encode()
 
 
 def list_filings(

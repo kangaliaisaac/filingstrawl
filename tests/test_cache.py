@@ -59,3 +59,21 @@ def test_a_link_where_the_temporary_file_would_be_is_not_followed(
 
     assert target.read_bytes() == b"keep"
     assert DiskCache(tmp_path).get(ACCESSION, "a.htm") == b"text"
+
+
+@pytest.mark.parametrize("name", ["../x.htm", "a/b.htm", "file.exe", ""])
+def test_an_unsafe_name_is_refused_on_reading_too(tmp_path: Path, name: str) -> None:
+    with pytest.raises(UnsafeNameError):
+        DiskCache(tmp_path).get(ACCESSION, name)
+
+
+def test_a_failed_write_leaves_no_temporary_file(tmp_path: Path) -> None:
+    with pytest.raises(TypeError):
+        DiskCache(tmp_path).put(ACCESSION, "a.htm", "text")  # type: ignore[arg-type]
+    assert not list((tmp_path / "documents" / ACCESSION).iterdir())
+
+
+def test_a_cached_document_is_readable_by_others(tmp_path: Path) -> None:
+    DiskCache(tmp_path).put(ACCESSION, "a.htm", b"text")
+    stored = tmp_path / "documents" / ACCESSION / "a.htm"
+    assert stored.stat().st_mode & 0o777 == 0o644

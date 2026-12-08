@@ -94,7 +94,8 @@ def test_a_document_name_that_is_not_plain_stops_the_run_and_says_so(
     )
     status, _ = fetch(tmp_path, wire)
     assert status == 1
-    assert "../escape.htm" in capsys.readouterr().err
+    assert "refusing to cache" in capsys.readouterr().err
+    assert not any("escape" in url for url, _ in wire.calls)  # never even requested
     assert not list(tmp_path.rglob("escape*"))
 
 

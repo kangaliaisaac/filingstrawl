@@ -80,13 +80,14 @@ def test_a_request_that_never_got_an_answer_is_retried_and_then_says_so() -> Non
     assert fetcher.get(URL) == b"ok"
     assert len(transport.calls) == 2
 
-    fetcher, transport, _ = make({URL: [(NETWORK_ERROR, b"")]})
-    with pytest.raises(EdgarError, match="could not be reached"):
+    fetcher, transport, _ = make({URL: [(NETWORK_ERROR, b"URLError: no route")]})
+    with pytest.raises(EdgarError, match="could not be reached: URLError: no route"):
         fetcher.get(URL)
     assert len(transport.calls) == 4
 
 
-def test_a_body_that_is_not_json_fails_with_the_url() -> None:
-    fetcher, _, _ = make({URL: [(200, b"<html>blocked</html>")]})
+@pytest.mark.parametrize("body", [b"<html>blocked</html>", b"\xff\xfe"])
+def test_a_body_that_is_not_json_fails_with_the_url(body: bytes) -> None:
+    fetcher, _, _ = make({URL: [(200, body)]})
     with pytest.raises(EdgarError, match=r"CIK0000093410\.json.*not JSON"):
         fetcher.get_json(URL)
