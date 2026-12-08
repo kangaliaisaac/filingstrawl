@@ -16,6 +16,8 @@ from filingstrawl.edgar import (
     Document,
     Filing,
     Filters,
+    check_block,
+    check_history,
     document_url,
     documents_to_take,
     index_name,
@@ -152,11 +154,11 @@ def list_filings(
     get_json: Callable[[str], Mapping[str, Any]], cik: int, filters: Filters
 ) -> list[Filing]:
     """Every filing of one company that matches the filters, newest history first."""
-    history = get_json(submissions_url(cik))
+    history = check_history(get_json(submissions_url(cik)))
     company = history["name"]
     blocks = [history["filings"]["recent"]]
     blocks += [
-        get_json(SUBMISSIONS_URL + name)
+        check_block(get_json(SUBMISSIONS_URL + name))
         for name in older_history_names(history, filters)
     ]
     return [

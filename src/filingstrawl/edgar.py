@@ -33,6 +33,13 @@ class InvalidFiltersError(ValueError):
     """Filters that cannot select anything, or that ask for more than v0.1 takes."""
 
 
+class MalformedHistoryError(ValueError):
+    """EDGAR sent a filing history that does not have the documented shape."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(f"unexpected response: {detail}")
+
+
 class UnsupportedFormError(InvalidFiltersError):
     """A form outside the v0.1 list: add a test for it before fetching it."""
 
@@ -99,6 +106,58 @@ def index_name(filing: Filing) -> str:
     return f"{filing.accession}-index.htm"
 
 
+BLOCK_COLUMNS = (
+    "form",
+    "filingDate",
+    "reportDate",
+    "accessionNumber",
+    "primaryDocument",
+)
+
+
+def check_block(block: object) -> Mapping[str, Sequence[str]]:
+    """A history block as parallel columns of text, all of one length."""
+    if not isinstance(block, Mapping):
+        raise MalformedHistoryError("a history block is not an object")
+    lengths = set()
+    for key in BLOCK_COLUMNS:
+        column = block.get(key)
+        if not isinstance(column, list) or not all(isinstance(v, str) for v in column):
+            raise MalformedHistoryError(f"column {key!r} is not a list of text")
+        lengths.add(len(column))
+    if len(lengths) > 1:
+        raise MalformedHistoryError("the columns of a history block differ in length")
+    return block
+
+
+def _is_file_entry(entry: object) -> bool:
+    keys = ("name", "filingFrom", "filingTo")
+    return isinstance(entry, Mapping) and all(
+        isinstance(entry.get(k), str) for k in keys
+    )
+
+
+def check_history(history: object) -> Mapping[str, Any]:
+    """A submissions response: a name, a recent block and a list of older files."""
+    if not isinstance(history, Mapping):
+        raise MalformedHistoryError("the history is not an object")
+    filings = history.get("filings")
+    if not isinstance(history.get("name"), str) or not isinstance(filings, Mapping):
+        raise MalformedHistoryError("the history has no company name or filings")
+    files = filings.get("files")
+    if not isinstance(files, list) or not all(_is_file_entry(f) for f in files):
+        raise MalformedHistoryError("the list of older history files is malformed")
+    check_block(filings.get("recent"))
+    return history
+
+
+def _day(text: str) -> date:
+    try:
+        return date.fromisoformat(text)
+    except ValueError as error:
+        raise MalformedHistoryError(f"{text!r} is not a date") from error
+
+
 def older_history_names(
     history: Mapping[str, Mapping[str, Any]], filters: Filters
 ) -> list[str]:
@@ -129,13 +188,12 @@ def parse_filings(
             company=company,
             accession=accession,
             form=form,
-            filed=date.fromisoformat(filed),
-            report=date.fromisoformat(report) if report else None,
+            filed=_day(filed),
+            report=_day(report) if report else None,
             primary_document=primary,
         )
         for form, filed, report, accession, primary in rows
-        if form in filters.forms
-        and filters.start <= date.fromisoformat(filed) <= filters.end
+        if form in filters.forms and filters.start <= _day(filed) <= filters.end
     ]
 
 

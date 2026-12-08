@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TextIO
 
 from filingstrawl.cache import DiskCache, DocumentCache, UnsafeNameError
-from filingstrawl.edgar import Filters, InvalidFiltersError
+from filingstrawl.edgar import Filters, InvalidFiltersError, MalformedHistoryError
 from filingstrawl.fetch import (
     Clock,
     EdgarError,
@@ -50,13 +50,8 @@ def _fetch_company(
     """
     try:
         filings = list_filings(fetcher.get_json, cik, filters)
-    except (EdgarError, KeyError, ValueError) as error:
-        reason = (
-            str(error)
-            if isinstance(error, EdgarError)
-            else f"unexpected response ({type(error).__name__}: {error})"
-        )
-        _report(f"skipped company {cik}: {reason}")
+    except (EdgarError, MalformedHistoryError) as error:
+        _report(f"skipped company {cik}: {error}")
         return 1, 0
     skipped = 0
     for filing in filings:

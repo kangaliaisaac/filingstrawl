@@ -1,7 +1,7 @@
 import json
 from collections.abc import Mapping
 from datetime import date
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fakes import fixture_bytes
@@ -11,6 +11,7 @@ from filingstrawl.edgar import (
     Filing,
     Filters,
     InvalidFiltersError,
+    MalformedHistoryError,
     UnsupportedFormError,
     parse_filings,
     submissions_url,
@@ -25,11 +26,11 @@ EVER = (date(1990, 1, 1), date(2030, 12, 31))
 class RecordedGetter:
     """Serves the recorded submissions response and its older-history file."""
 
-    def __init__(self) -> None:
+    def __init__(self, older: bytes | None = None) -> None:
         self.urls: list[str] = []
         self._pages = {
             submissions_url(CHEVRON): fixture_bytes("submissions.json"),
-            OLDER_URL: fixture_bytes("submissions_older.json"),
+            OLDER_URL: older or fixture_bytes("submissions_older.json"),
         }
 
     def __call__(self, url: str) -> Mapping[str, Any]:
@@ -109,3 +110,44 @@ def test_a_form_outside_the_v01_list_is_refused() -> None:
 def test_a_date_range_that_ends_before_it_starts_is_refused() -> None:
     with pytest.raises(InvalidFiltersError, match="2025-01-01 is after 2024-01-01"):
         filters(NEEDED_FORMS, (date(2025, 1, 1), date(2024, 1, 1)))
+
+
+def history_with(**changes: object) -> dict[str, Any]:
+    history: dict[str, Any] = json.loads(fixture_bytes("submissions.json"))
+    history["filings"]["recent"].update(changes)
+    return history
+
+
+@pytest.mark.parametrize(
+    "history",
+    [
+        [],
+        None,
+        {"filings": {"recent": {}, "files": []}},
+        {"name": "X", "filings": []},
+        {"name": "X", "filings": {"recent": {}, "files": [{"name": "a.json"}]}},
+        history_with(form=None),
+        history_with(form=["10-K"]),  # the other columns are longer
+        history_with(filingDate=[None] * 8),
+        history_with(filingDate=["not a date"] * 8),
+    ],
+)
+def test_a_history_of_the_wrong_shape_is_refused_with_a_named_error(
+    history: object,
+) -> None:
+    def serve(_url: str) -> Mapping[str, Any]:
+        return cast("Mapping[str, Any]", history)
+
+    with pytest.raises(MalformedHistoryError, match="unexpected response"):
+        list_filings(serve, CHEVRON, filters(NEEDED_FORMS, EVER))
+
+
+def test_an_older_history_file_of_the_wrong_shape_is_refused() -> None:
+    older = json.loads(fixture_bytes("submissions_older.json"))
+    older["form"] = older["form"][:3]
+    with pytest.raises(MalformedHistoryError, match="differ in length"):
+        list_filings(
+            RecordedGetter(json.dumps(older).encode()),
+            CHEVRON,
+            filters(NEEDED_FORMS, EVER),
+        )

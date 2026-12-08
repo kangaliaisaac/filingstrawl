@@ -177,19 +177,20 @@ def test_a_cik_given_twice_is_fetched_once(tmp_path: Path) -> None:
     assert [url for url, _ in wire.calls].count(SUBMISSIONS) == 1
 
 
-SECOND = "https://data.sec.gov/submissions/CIK0000007084.json"
-SECOND_FILING = "https://www.sec.gov/Archives/edgar/data/7084/000009341019000008/"
+SECOND = "https://data.sec.gov/submissions/CIK0001045609.json"
+SECOND_FILING = "https://www.sec.gov/Archives/edgar/data/1045609/000009341019000008/"
 
 
 def two_companies(
     tmp_path: Path, script: dict[str, list[tuple[int, bytes]]]
 ) -> tuple[int, str, ScriptedTransport]:
-    """93410 then 7084; the recorded history stands in for the second company."""
+    """93410 first, then 1045609 (sorted order); the recorded history stands in for the
+    second company."""
     wire = ScriptedTransport(
         {OLDER: [(200, fixture_bytes("submissions_older.json"))], **script}
     )
     out = io.StringIO()
-    argv = ["fetch", "--cik", "93410", "--cik", "7084", "--form", "10-K"]
+    argv = ["fetch", "--cik", "1045609", "--cik", "93410", "--form", "10-K"]
     argv += ["--from", "2019-01-01", "--to", "2019-12-31", "--cache-dir", str(tmp_path)]
     return run(argv, AGENT, wire, FakeClock(), out), out.getvalue(), wire
 
@@ -203,29 +204,46 @@ SECOND_PAGES = {
 }
 
 
+def asked(wire: ScriptedTransport) -> list[str]:
+    return [url for url, _ in wire.calls]
+
+
 def test_a_company_whose_history_is_missing_is_skipped_and_the_next_is_fetched(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    status, out, _ = two_companies(
+    status, out, wire = two_companies(
         tmp_path, SECOND_PAGES
-    )  # 93410's history answers 404
+    )  # 93410's history is a 404
 
     err = capsys.readouterr().err
     assert status == 1
     assert "skipped company 93410" in err
     assert "answered 404" in err
     assert "skipped companies: 1, filings: 0" in err
+    assert asked(wire).index(SUBMISSIONS) < asked(wire).index(
+        SECOND
+    )  # the failure came first
     assert out == "0000093410-19-000008 10-K 2019-02-22: cvx12312018-10kdoc.htm\n"
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"[]",
+        b"null",
+        b'{"name": "CHEVRON CORP"}',
+        b'{"name": "X", "filings": []}',
+        b'{"name": "X", "filings": {"files": null}}',
+    ],
+)
 def test_a_history_of_the_wrong_shape_skips_the_company_without_a_traceback(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], body: bytes
 ) -> None:
-    script = {**SECOND_PAGES, SUBMISSIONS: [(200, b'{"name": "CHEVRON CORP"}')]}
+    status, out, wire = two_companies(
+        tmp_path, {**SECOND_PAGES, SUBMISSIONS: [(200, body)]}
+    )
 
-    status, out, _ = two_companies(tmp_path, script)
-
-    err = capsys.readouterr().err
     assert status == 1
-    assert "skipped company 93410: unexpected response (KeyError" in err
+    assert "skipped company 93410: unexpected response" in capsys.readouterr().err
+    assert asked(wire).index(SUBMISSIONS) < asked(wire).index(SECOND)
     assert out.count("\n") == 1  # the second company was still fetched
