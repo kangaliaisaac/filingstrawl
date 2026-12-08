@@ -1,9 +1,9 @@
 from datetime import date
 
-from fakes import FakeClock, ScriptedTransport
+from fakes import FakeClock, ScriptedTransport, fixture_bytes, recorded_filing
 
 from filingstrawl.cache import MemoryCache
-from filingstrawl.edgar import Filing
+from filingstrawl.edgar import Filing, documents_to_take, needs_index, parse_index
 from filingstrawl.fetch import Fetcher, fetch_documents
 
 QUARTERLY = Filing(
@@ -41,3 +41,50 @@ def test_a_filing_with_only_a_primary_document_needs_no_index_page() -> None:
     fetch_documents(fetcher, MemoryCache(), QUARTERLY)
 
     assert [url for url, _ in transport.calls] == [PRIMARY_URL]
+
+
+def test_an_8k_takes_its_primary_document_and_the_ex99_exhibit_only() -> None:
+    filing = recorded_filing("0001193125-24-011608")
+    rows = parse_index(fixture_bytes("index_8-K-EX-99.htm").decode())
+    assert needs_index(filing.form)
+    assert documents_to_take(filing, rows) == ["d737314d8k.htm", "d737314dex991.htm"]
+
+
+def test_a_10k_without_an_ex13_takes_the_primary_document_alone() -> None:
+    filing = recorded_filing("0000007084-24-000009")
+    rows = parse_index(fixture_bytes("index_10-K-plain.htm").decode())
+    assert any(
+        row.kind == "EX-21" for row in rows
+    )  # other exhibits exist and are skipped
+    assert documents_to_take(filing, rows) == ["adm-20231231.htm"]
+
+
+def test_forms_other_than_8k_and_10k_take_the_primary_document_alone() -> None:
+    assert not needs_index("10-Q")
+    assert not needs_index("S-1")
+    assert not needs_index("DEF 14A")
+    assert documents_to_take(QUARTERLY, []) == ["cvx-20250331.htm"]
+
+
+def test_an_8k_fetch_asks_for_the_index_page_then_only_the_documents_it_takes() -> None:
+    filing = recorded_filing("0001193125-24-011608")
+    base = "https://www.sec.gov/Archives/edgar/data/7084/000119312524011608/"
+    transport = ScriptedTransport(
+        {
+            base + "0001193125-24-011608-index.htm": [
+                (200, fixture_bytes("index_8-K-EX-99.htm"))
+            ],
+            base + "d737314d8k.htm": [(200, b"the 8-K")],
+            base + "d737314dex991.htm": [(200, b"the press release")],
+        }
+    )
+    fetcher = Fetcher("Test Reader reader@example.com", transport, FakeClock())
+    cache = MemoryCache()
+
+    documents = fetch_documents(fetcher, cache, filing)
+
+    assert [d.name for d in documents] == ["d737314d8k.htm", "d737314dex991.htm"]
+    assert [d.data for d in documents] == [b"the 8-K", b"the press release"]
+    assert len(transport.calls) == 3
+    fetch_documents(fetcher, cache, filing)
+    assert len(transport.calls) == 3  # the index page is cached too

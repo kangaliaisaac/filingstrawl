@@ -2,6 +2,8 @@
 
 Run once from the repo root, with FILINGSTRAWL_USER_AGENT set to your name and a
 contact address:  uv run python scripts/record_fixtures.py
+If no company in the corpus filed a 10-K with an EX-13, add the argument `ex13` to
+record one from another company (spec section 10 allows a recorded real response).
 
 It writes tests/fixtures/: a trimmed submissions response and one older-history file,
 the corpus listing for the spec's 11 companies, and filing index pages. The recordings
@@ -45,6 +47,11 @@ CIKS = [
     1045609,
 ]
 CORPUS = Filters(frozenset(CIKS), NEEDED_FORMS, date(2024, 1, 1), date(2025, 12, 31))
+# Companies that have attached the annual report to shareholders (EX-13) to a 10-K.
+EX13_CANDIDATES = [80424, 315189, 40987, 48465, 200406]
+EX13_FILTERS = Filters(
+    frozenset(), frozenset({"10-K"}), date(2019, 1, 1), date(2025, 12, 31)
+)
 OUT = Path("tests/fixtures")
 KEPT_ROWS = 8
 
@@ -99,28 +106,57 @@ def record_index_pages(fetcher: Fetcher, corpus: list[Filing]) -> None:
     print("index pages recorded:", found)
     for role in ("8-K-EX-99", "10-K-EX-13", "10-K-plain"):
         if role not in found:
-            print("MISSING", role, "- record one from another company by hand")
+            print("MISSING", role, "- run the recorder again with the argument ex13")
+
+
+def filing_row(f: Filing) -> dict[str, object]:
+    return {
+        "cik": f.cik,
+        "company": f.company,
+        "accession": f.accession,
+        "form": f.form,
+        "filed": f.filed.isoformat(),
+        "report": f.report.isoformat() if f.report else "",
+        "primary_document": f.primary_document,
+    }
+
+
+def record_ex13_fallback(fetcher: Fetcher) -> None:
+    """The first 10-K of the candidate companies whose index page lists an EX-13."""
+    for cik in EX13_CANDIDATES:
+        filters = Filters(
+            frozenset({cik}), EX13_FILTERS.forms, EX13_FILTERS.start, EX13_FILTERS.end
+        )
+        for filing in list_filings(fetcher.get_json, cik, filters):
+            page = fetcher.get(document_url(filing, index_name(filing)))
+            if any(
+                r.kind.startswith("EX-13")
+                for r in parse_index(page.decode("utf-8", "replace"))
+            ):
+                (OUT / "index_10-K-EX-13.htm").write_bytes(page)
+                (OUT / "ex13_filing.json").write_text(
+                    json.dumps(filing_row(filing), indent=1)
+                )
+                pages = json.loads((OUT / "index_pages.json").read_text())
+                pages["10-K-EX-13"] = filing.accession
+                (OUT / "index_pages.json").write_text(json.dumps(pages, indent=1))
+                print("EX-13 recorded for", filing.company, filing.accession)
+                return
+    print("no EX-13 found among", EX13_CANDIDATES)
 
 
 def main() -> None:
     fetcher = Fetcher(user_agent_from_env(os.environ), urllib_transport, SystemClock())
     OUT.mkdir(parents=True, exist_ok=True)
+    if sys.argv[1:] == ["ex13"]:
+        record_ex13_fallback(fetcher)
+        return
     corpus = [f for cik in CIKS for f in list_filings(fetcher.get_json, cik, CORPUS)]
     corpus.sort(key=lambda f: (f.cik, f.filed, f.accession))
-    rows = [
-        {
-            "cik": f.cik,
-            "company": f.company,
-            "accession": f.accession,
-            "form": f.form,
-            "filed": f.filed.isoformat(),
-            "report": f.report.isoformat() if f.report else "",
-            "primary_document": f.primary_document,
-        }
-        for f in corpus
-    ]
-    (OUT / "corpus.json").write_text(json.dumps(rows, indent=1))
-    print(len(rows), "filings in the corpus")
+    (OUT / "corpus.json").write_text(
+        json.dumps([filing_row(f) for f in corpus], indent=1)
+    )
+    print(len(corpus), "filings in the corpus")
     record_history(fetcher)
     record_index_pages(fetcher, corpus)
 

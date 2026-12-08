@@ -5,7 +5,7 @@
     "title": "Filing history from the submissions JSON",
     "spec": "2 Sources",
     "acceptance": "a recorded response (with an older-history file) gives every filing's CIK, name, accession, form, dates; the field names are pinned by the recording; filters by form and date range work",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f02",
@@ -37,7 +37,7 @@
     "title": "Corpus fetch command and corpus checks",
     "spec": "1 Scope, 2",
     "acceptance": "`filingstrawl fetch` takes CIKs, forms and dates; the 11 CIKs and the named filings are confirmed against recorded metadata; forms with no filing in the corpus are covered by a recorded real response",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f06",

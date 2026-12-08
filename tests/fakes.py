@@ -1,6 +1,11 @@
 """Offline stand-ins for the network and the clock."""
 
+import json
 from collections.abc import Mapping
+from datetime import date
+from pathlib import Path
+
+from filingstrawl.edgar import Filing
 
 
 class FakeClock:
@@ -31,3 +36,25 @@ class ScriptedTransport:
         if not replies:
             return 404, b""
         return replies.pop(0) if len(replies) > 1 else replies[0]
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def fixture_bytes(name: str) -> bytes:
+    return (FIXTURES / name).read_bytes()
+
+
+def recorded_filing(accession: str) -> Filing:
+    """A filing of the recorded corpus listing, by accession number."""
+    rows = json.loads(fixture_bytes("corpus.json"))
+    row = next(r for r in rows if r["accession"] == accession)
+    return Filing(
+        cik=row["cik"],
+        company=row["company"],
+        accession=row["accession"],
+        form=row["form"],
+        filed=date.fromisoformat(row["filed"]),
+        report=date.fromisoformat(row["report"]) if row["report"] else None,
+        primary_document=row["primary_document"],
+    )
