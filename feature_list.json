@@ -45,7 +45,7 @@
     "title": "Canonical text",
     "spec": "3 Canonical text",
     "acceptance": "the same bytes always give the same text; visible text only, one line per table row, whitespace normalised; `extractor_version` names the rule",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f07",
