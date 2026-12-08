@@ -13,7 +13,7 @@
     "title": "Fetcher: User-Agent, rate limit, backoff",
     "spec": "2 Access rules",
     "acceptance": "no User-Agent env var means a refusal to start; requests stay at or under 5 a second on a fake clock; a throttled request retries with backoff, then fails naming the URL and status",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f03",
@@ -29,7 +29,7 @@
     "title": "Local document cache",
     "spec": "2 Output",
     "acceptance": "a document is fetched once and then read from `.filingstrawl/` by accession and name; the cache is passed in, so an in-memory one replaces it in tests",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f05",

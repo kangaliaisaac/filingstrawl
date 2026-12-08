@@ -1,0 +1,33 @@
+"""Offline stand-ins for the network and the clock."""
+
+from collections.abc import Mapping
+
+
+class FakeClock:
+    """Time that moves only when something sleeps."""
+
+    def __init__(self) -> None:
+        self.time = 0.0
+        self.sleeps: list[float] = []
+
+    def now(self) -> float:
+        return self.time
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.time += seconds
+
+
+class ScriptedTransport:
+    """Answers each URL from a script: a list of (status, body) per URL, in order."""
+
+    def __init__(self, script: Mapping[str, list[tuple[int, bytes]]]) -> None:
+        self._script = {url: list(replies) for url, replies in script.items()}
+        self.calls: list[tuple[str, Mapping[str, str]]] = []
+
+    def __call__(self, url: str, headers: Mapping[str, str]) -> tuple[int, bytes]:
+        self.calls.append((url, headers))
+        replies = self._script.get(url)
+        if not replies:
+            return 404, b""
+        return replies.pop(0) if len(replies) > 1 else replies[0]
