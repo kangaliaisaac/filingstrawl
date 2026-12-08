@@ -42,17 +42,22 @@ def _report(message: str) -> None:
 
 def _fetch_company(
     fetcher: Fetcher, cache: DocumentCache, cik: int, filters: Filters, out: TextIO
-) -> int:
-    """Fetch one company's filings; a filing that fails is reported and skipped.
+) -> tuple[int, int]:
+    """Fetch one company's filings; what fails is reported and skipped.
 
-    Returns how many were skipped, so one odd filing never blocks the rest of a
-    corpus run.
+    Returns (companies skipped, filings skipped), so one odd filing or company never
+    blocks the rest of a corpus run.
     """
     try:
         filings = list_filings(fetcher.get_json, cik, filters)
-    except EdgarError as error:
-        _report(f"skipped company {cik}: {error}")
-        return 1
+    except (EdgarError, KeyError, ValueError) as error:
+        reason = (
+            str(error)
+            if isinstance(error, EdgarError)
+            else f"unexpected response ({type(error).__name__}: {error})"
+        )
+        _report(f"skipped company {cik}: {reason}")
+        return 1, 0
     skipped = 0
     for filing in filings:
         try:
@@ -63,7 +68,7 @@ def _fetch_company(
             continue
         names = ", ".join(document.name for document in documents)
         out.write(f"{filing.accession} {filing.form} {filing.filed}: {names}\n")
-    return skipped
+    return 0, skipped
 
 
 def run(
@@ -88,15 +93,18 @@ def run(
         _report(str(error))
         return 2
     cache = DiskCache(args.cache_dir)
-    skipped = sum(
+    results = [
         _fetch_company(fetcher, cache, cik, filters, out)
         for cik in sorted(filters.ciks)
-    )
-    if skipped:
+    ]
+    companies, filings = (sum(counts) for counts in zip(*results, strict=True))
+    if companies or filings:
         _report(
-            f"{skipped} skipped; run again to retry them (fetched documents are cached)"
+            f"skipped companies: {companies}, filings: {filings}. "
+            "A re-run fetches only what is missing; "
+            "a document name that is not plain is refused every time."
         )
-    return 1 if skipped else 0
+    return 1 if companies or filings else 0
 
 
 def main() -> None:

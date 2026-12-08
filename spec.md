@@ -72,7 +72,7 @@ Each CIK, and each filing named in the last column, is confirmed against EDGAR m
 | `S-1`, `S-1/A` | primary document (the prospectus); an amendment that only adds exhibits adds little text |
 | `DEF 14A` | primary document (the proxy statement) |
 
-Other exhibits (contracts, certifications, consents, data files) are left for later. A filing whose documents cannot be fetched (a missing page, or a document name that is not a plain file name) is reported and skipped, and the run goes on; the command exits non-zero if anything was skipped. Documents already fetched are not fetched again on a re-run.
+Other exhibits (contracts, certifications, consents, data files) are left for later. A filing whose documents cannot be fetched (a missing page, or a document name that is not a plain file name) is reported and skipped, as is a company whose history cannot be listed, and the run goes on; the command exits non-zero if anything was skipped. Documents already fetched are not fetched again on a re-run.
 
 In v0.1, raw documents are cached on the local disk by accession number and document name, never fetched twice (the index page that lists an `8-K`'s or `10-K`'s exhibits included) and not committed. Names that come from the network are checked before they are used as file names. This suits a corpus of 11 companies and is not the long-term design: a larger corpus would need compression, a size limit or object storage. The cache is passed in (see the top of this file), so it can be replaced without changing the rest.
 
