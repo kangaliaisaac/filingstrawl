@@ -69,7 +69,7 @@
     "title": "Inverted index and chunk lengths",
     "spec": "4",
     "acceptance": "term counts and chunk lengths are exact and match a brute-force count on a sample",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f10",
