@@ -86,7 +86,7 @@ def test_a_request_that_never_got_an_answer_is_retried_and_then_says_so() -> Non
     assert len(transport.calls) == 4
 
 
-@pytest.mark.parametrize("body", [b"<html>blocked</html>", b"\xff\xfe"])
+@pytest.mark.parametrize("body", [b"<html>blocked</html>", b'{"a": "\x80"}'])
 def test_a_body_that_is_not_json_fails_with_the_url(body: bytes) -> None:
     fetcher, _, _ = make({URL: [(200, body)]})
     with pytest.raises(EdgarError, match=r"CIK0000093410\.json.*not JSON"):

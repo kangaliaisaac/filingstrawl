@@ -49,9 +49,9 @@ class DiskCache:
         try:
             with handle:
                 handle.write(data)
-            partial.chmod(
-                0o644
-            )  # a temporary file is private; a cached document is not
+            # Deliberately not the umask: these are public filings, meant to be
+            # readable, and the temporary file's private mode must not carry over.
+            partial.chmod(0o644)
             partial.replace(path)
         finally:
             partial.unlink(missing_ok=True)
