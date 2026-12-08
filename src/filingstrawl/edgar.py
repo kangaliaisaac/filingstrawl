@@ -162,11 +162,11 @@ def older_history_names(
     history: Mapping[str, Mapping[str, Any]], filters: Filters
 ) -> list[str]:
     """The older-history files that can hold filings in the filters' date range."""
-    start, end = filters.start.isoformat(), filters.end.isoformat()
     return [
         older["name"]
         for older in history["filings"]["files"]
-        if older["filingTo"] >= start and older["filingFrom"] <= end
+        if _day(older["filingTo"]) >= filters.start
+        and _day(older["filingFrom"]) <= filters.end
     ]
 
 
@@ -174,14 +174,7 @@ def parse_filings(
     block: Mapping[str, Sequence[str]], cik: int, company: str, filters: Filters
 ) -> list[Filing]:
     """The filings of one history block (parallel arrays) that match the filters."""
-    rows = zip(
-        block["form"],
-        block["filingDate"],
-        block["reportDate"],
-        block["accessionNumber"],
-        block["primaryDocument"],
-        strict=True,
-    )
+    rows = zip(*(block[column] for column in BLOCK_COLUMNS), strict=True)
     return [
         Filing(
             cik=cik,
