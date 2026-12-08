@@ -62,7 +62,7 @@ Each CIK, and each filing named in the last column, is confirmed against EDGAR m
 
 **Sources:** the filing history from `https://data.sec.gov/submissions/CIK##########.json` (10-digit CIK, plus the older-history files it lists), and documents from `https://www.sec.gov/Archives/edgar/data/`. The JSON field names are pinned by a recorded response in the tests.
 
-**Output:** for each filing a `Filing` (CIK, company name, accession number, form, filing date, report date) and its documents (name, URL, raw bytes). Which documents v0.1 takes depends on the form:
+**Output:** for each filing a `Filing` (CIK, company name, accession number, form, filing date, report date, primary document name) and its documents (accession, name, URL, raw bytes). Which documents v0.1 takes depends on the form:
 
 | Form | Documents taken |
 | --- | --- |
@@ -72,9 +72,9 @@ Each CIK, and each filing named in the last column, is confirmed against EDGAR m
 | `S-1`, `S-1/A` | primary document (the prospectus); an amendment that only adds exhibits adds little text |
 | `DEF 14A` | primary document (the proxy statement) |
 
-Other exhibits (contracts, certifications, consents, data files) are left for later.
+Other exhibits (contracts, certifications, consents, data files) are left for later. A filing whose documents cannot be fetched (a missing page, or a document name that is not a plain file name) is reported and skipped, as is a company whose history cannot be listed, and the run goes on; the command exits non-zero if anything was skipped. Documents already fetched are not fetched again on a re-run.
 
-In v0.1, raw documents are cached on the local disk by accession number and document name, never fetched twice and not committed. This suits a corpus of 11 companies and is not the long-term design: a larger corpus would need compression, a size limit or object storage. The cache is passed in (see the top of this file), so it can be replaced without changing the rest.
+In v0.1, raw documents are cached on the local disk by accession number and document name, never fetched twice (the index page that lists an `8-K`'s or `10-K`'s exhibits included) and not committed. Names that come from the network are checked before they are used as file names. This suits a corpus of 11 companies and is not the long-term design: a larger corpus would need compression, a size limit or object storage. The cache is passed in (see the top of this file), so it can be replaced without changing the rest.
 
 ## 3. Text and chunks
 
@@ -175,7 +175,9 @@ The agent has one scripted-model eval: it finishes with valid citations, and say
 
 ```bash
 src/filingstrawl/
-  edgar.py      fetch and cache
+  edgar.py      filings, filters and which documents to take
+  fetch.py      the fetcher: User-Agent, rate limit, retries
+  cache.py      the document cache
   text.py       canonical text and sections
   chunk.py
   index.py      build and load

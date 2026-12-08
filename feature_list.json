@@ -5,7 +5,7 @@
     "title": "Filing history from the submissions JSON",
     "spec": "2 Sources",
     "acceptance": "a recorded response (with an older-history file) gives every filing's CIK, name, accession, form, dates; the field names are pinned by the recording; filters by form and date range work",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f02",
@@ -13,7 +13,7 @@
     "title": "Fetcher: User-Agent, rate limit, backoff",
     "spec": "2 Access rules",
     "acceptance": "no User-Agent env var means a refusal to start; requests stay at or under 5 a second on a fake clock; a throttled request retries with backoff, then fails naming the URL and status",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f03",
@@ -21,7 +21,7 @@
     "title": "Documents taken per form",
     "spec": "2 Output",
     "acceptance": "the table in the spec holds: 8-K takes the primary document and EX-99, 10-K takes EX-13 when present, the rest take the primary document only; other exhibits are skipped",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f04",
@@ -29,7 +29,7 @@
     "title": "Local document cache",
     "spec": "2 Output",
     "acceptance": "a document is fetched once and then read from `.filingstrawl/` by accession and name; the cache is passed in, so an in-memory one replaces it in tests",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f05",
@@ -37,7 +37,7 @@
     "title": "Corpus fetch command and corpus checks",
     "spec": "1 Scope, 2",
     "acceptance": "`filingstrawl fetch` takes CIKs, forms and dates; the 11 CIKs and the named filings are confirmed against recorded metadata; forms with no filing in the corpus are covered by a recorded real response",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f06",

@@ -1,0 +1,249 @@
+import io
+import json
+from pathlib import Path
+
+import pytest
+from fakes import FakeClock, ScriptedTransport, fixture_bytes
+
+from filingstrawl.cli import run
+
+AGENT = {"FILINGSTRAWL_USER_AGENT": "Test Reader reader@example.com"}
+SUBMISSIONS = "https://data.sec.gov/submissions/CIK0000093410.json"
+OLDER = "https://data.sec.gov/submissions/CIK0000093410-submissions-001.json"
+FILING = "https://www.sec.gov/Archives/edgar/data/93410/000009341019000008/"
+FETCH = ["fetch", "--cik", "93410", "--form", "10-K", "--from", "2019-01-01"]
+
+
+def transport() -> ScriptedTransport:
+    # The index body is a stand-in: any 10-K index page without an EX-13 will do.
+    return ScriptedTransport(
+        {
+            SUBMISSIONS: [(200, fixture_bytes("submissions.json"))],
+            OLDER: [(200, fixture_bytes("submissions_older.json"))],
+            FILING + "0000093410-19-000008-index.htm": [
+                (200, fixture_bytes("index_10-K-plain.htm"))
+            ],
+            FILING + "cvx12312018-10kdoc.htm": [(200, b"the annual report")],
+        }
+    )
+
+
+def fetch(tmp_path: Path, wire: ScriptedTransport) -> tuple[int, str]:
+    out = io.StringIO()
+    argv = [*FETCH, "--to", "2019-12-31", "--cache-dir", str(tmp_path)]
+    return run(argv, AGENT, wire, FakeClock(), out), out.getvalue()
+
+
+def test_fetch_lists_the_filings_and_stores_their_documents(tmp_path: Path) -> None:
+    status, out = fetch(tmp_path, transport())
+    assert status == 0
+    assert out == "0000093410-19-000008 10-K 2019-02-22: cvx12312018-10kdoc.htm\n"
+    stored = tmp_path / "documents" / "0000093410-19-000008" / "cvx12312018-10kdoc.htm"
+    assert stored.read_bytes() == b"the annual report"
+
+
+def test_a_second_run_makes_no_document_requests(tmp_path: Path) -> None:
+    fetch(tmp_path, transport())
+    wire = transport()
+    assert fetch(tmp_path, wire)[0] == 0
+    assert [url for url, _ in wire.calls] == [SUBMISSIONS, OLDER]
+
+
+def test_without_a_user_agent_it_refuses_and_says_what_to_set(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = [*FETCH, "--to", "2019-12-31", "--cache-dir", str(tmp_path)]
+    wire = transport()
+    assert run(argv, {}, wire, FakeClock(), io.StringIO()) == 2
+    assert "FILINGSTRAWL_USER_AGENT" in capsys.readouterr().err
+    assert not wire.calls
+
+
+def test_a_form_outside_the_v01_list_is_refused_before_any_request(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["fetch", "--cik", "93410", "--form", "20-F", "--from", "2019-01-01"]
+    argv += ["--to", "2019-12-31", "--cache-dir", str(tmp_path)]
+    wire = transport()
+    assert run(argv, AGENT, wire, FakeClock(), io.StringIO()) == 2
+    assert "20-F" in capsys.readouterr().err
+    assert not wire.calls
+
+
+def test_a_company_that_cannot_be_listed_is_skipped_with_the_url_and_status(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = [*FETCH, "--to", "2019-12-31", "--cache-dir", str(tmp_path)]
+    assert run(argv, AGENT, ScriptedTransport({}), FakeClock(), io.StringIO()) == 1
+    assert "CIK0000093410.json answered 404" in capsys.readouterr().err
+
+
+QUARTERLY = "https://www.sec.gov/Archives/edgar/data/93410/000009341019000014/"
+BOTH = [
+    "fetch", "--cik", "93410", "--form", "10-K", "--form", "10-Q",
+    "--from", "2019-01-01", "--to", "2019-12-31",
+]  # fmt: skip
+
+
+def both(
+    tmp_path: Path, script: dict[str, list[tuple[int, bytes]]]
+) -> tuple[int, str, ScriptedTransport]:
+    """A 10-Q then a 10-K of 2019, served from `script` plus the recorded histories."""
+    wire = ScriptedTransport(
+        {
+            SUBMISSIONS: [(200, fixture_bytes("submissions.json"))],
+            OLDER: [(200, fixture_bytes("submissions_older.json"))],
+            **script,
+        }
+    )
+    out = io.StringIO()
+    argv = [*BOTH, "--cache-dir", str(tmp_path)]
+    return run(argv, AGENT, wire, FakeClock(), out), out.getvalue(), wire
+
+
+ANNUAL_INDEX = {
+    FILING + "0000093410-19-000008-index.htm": [
+        (200, fixture_bytes("index_10-K-plain.htm"))
+    ],
+    FILING + "cvx12312018-10kdoc.htm": [(200, b"the annual report")],
+}
+QUARTERLY_PAGE = {
+    QUARTERLY + "cvx03312019-10qdoc.htm": [(200, b"the quarterly report")]
+}
+
+
+def test_a_filing_with_an_unsafe_name_is_skipped_and_the_rest_are_fetched(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    older = json.loads(fixture_bytes("submissions_older.json"))
+    older["primaryDocument"][older["form"].index("10-Q")] = "../escape.htm"
+    script = {OLDER: [(200, json.dumps(older).encode())], **ANNUAL_INDEX}
+
+    status, out, wire = both(tmp_path, script)
+
+    err = capsys.readouterr().err
+    assert status == 1
+    assert "skipped 0000093410-19-000014 10-Q" in err
+    assert "refusing to cache" in err
+    assert "skipped companies: 0, filings: 1" in err
+    assert out == "0000093410-19-000008 10-K 2019-02-22: cvx12312018-10kdoc.htm\n"
+    assert not any("escape" in url for url, _ in wire.calls)  # never even requested
+    assert not list(tmp_path.rglob("escape*"))
+
+
+def test_a_filing_whose_page_is_missing_is_skipped_and_the_rest_are_fetched(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status, out, _ = both(tmp_path, QUARTERLY_PAGE)  # the 10-K's pages answer 404
+
+    err = capsys.readouterr().err
+    assert status == 1
+    assert "skipped 0000093410-19-000008 10-K" in err
+    assert "answered 404" in err
+    assert out == "0000093410-19-000014 10-Q 2019-05-02: cvx03312019-10qdoc.htm\n"
+
+
+def test_a_run_that_skips_nothing_exits_zero(tmp_path: Path) -> None:
+    status, out, _ = both(tmp_path, {**QUARTERLY_PAGE, **ANNUAL_INDEX})
+    assert status == 0
+    assert out.count("\n") == 2
+
+
+def test_a_date_range_that_ends_before_it_starts_is_refused_before_any_request(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["fetch", "--cik", "93410", "--form", "10-K", "--from", "2025-01-01"]
+    argv += ["--to", "2024-01-01", "--cache-dir", str(tmp_path)]
+    wire = transport()
+    assert run(argv, AGENT, wire, FakeClock(), io.StringIO()) == 2
+    assert "is after" in capsys.readouterr().err
+    assert not wire.calls
+
+
+def test_a_cik_given_twice_is_fetched_once(tmp_path: Path) -> None:
+    argv = [
+        *FETCH,
+        "--cik",
+        "93410",
+        "--to",
+        "2019-12-31",
+        "--cache-dir",
+        str(tmp_path),
+    ]
+    wire = transport()
+    out = io.StringIO()
+    assert run(argv, AGENT, wire, FakeClock(), out) == 0
+    assert out.getvalue().count("0000093410-19-000008") == 1
+    assert [url for url, _ in wire.calls].count(SUBMISSIONS) == 1
+
+
+SECOND = "https://data.sec.gov/submissions/CIK0001045609.json"
+SECOND_FILING = "https://www.sec.gov/Archives/edgar/data/1045609/000009341019000008/"
+
+
+def two_companies(
+    tmp_path: Path, script: dict[str, list[tuple[int, bytes]]]
+) -> tuple[int, str, ScriptedTransport]:
+    """93410 first, then 1045609 (sorted order); the recorded history stands in for the
+    second company."""
+    wire = ScriptedTransport(
+        {OLDER: [(200, fixture_bytes("submissions_older.json"))], **script}
+    )
+    out = io.StringIO()
+    argv = ["fetch", "--cik", "1045609", "--cik", "93410", "--form", "10-K"]
+    argv += ["--from", "2019-01-01", "--to", "2019-12-31", "--cache-dir", str(tmp_path)]
+    return run(argv, AGENT, wire, FakeClock(), out), out.getvalue(), wire
+
+
+SECOND_PAGES = {
+    SECOND: [(200, fixture_bytes("submissions.json"))],
+    SECOND_FILING + "0000093410-19-000008-index.htm": [
+        (200, fixture_bytes("index_10-K-plain.htm"))
+    ],
+    SECOND_FILING + "cvx12312018-10kdoc.htm": [(200, b"the annual report")],
+}
+
+
+def asked(wire: ScriptedTransport) -> list[str]:
+    return [url for url, _ in wire.calls]
+
+
+def test_a_company_whose_history_is_missing_is_skipped_and_the_next_is_fetched(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status, out, wire = two_companies(
+        tmp_path, SECOND_PAGES
+    )  # 93410's history is a 404
+
+    err = capsys.readouterr().err
+    assert status == 1
+    assert "skipped company 93410" in err
+    assert "answered 404" in err
+    assert "skipped companies: 1, filings: 0" in err
+    assert asked(wire).index(SUBMISSIONS) < asked(wire).index(
+        SECOND
+    )  # the failure came first
+    assert out == "0000093410-19-000008 10-K 2019-02-22: cvx12312018-10kdoc.htm\n"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"[]",
+        b"null",
+        b'{"name": "CHEVRON CORP"}',
+        b'{"name": "X", "filings": []}',
+        b'{"name": "X", "filings": {"files": null}}',
+    ],
+)
+def test_a_history_of_the_wrong_shape_skips_the_company_without_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], body: bytes
+) -> None:
+    status, out, wire = two_companies(
+        tmp_path, {**SECOND_PAGES, SUBMISSIONS: [(200, body)]}
+    )
+
+    assert status == 1
+    assert "skipped company 93410: unexpected response" in capsys.readouterr().err
+    assert asked(wire).index(SUBMISSIONS) < asked(wire).index(SECOND)
+    assert out.count("\n") == 1  # the second company was still fetched
