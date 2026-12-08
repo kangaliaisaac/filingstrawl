@@ -10,7 +10,7 @@ A Python library that answers questions about public company filings and shows w
   - [References](#references)
   - [Licence](#licence)
 
-**Status: design phase.** The intent, the spec and a labelled question set exist. The engine is not built yet, so nothing below runs.
+**Status: building.** The intent, the spec, the plan and a labelled question set exist. Ingestion from EDGAR works (`filingstrawl fetch`); the index, ranking and the rest are not built yet.
 
 ## What it is
 
@@ -20,7 +20,14 @@ Amendments (`/A`) and late-filing notices (`NT 10-K`, `NT 10-Q`) are first-class
 
 ## How to use it
 
-Not usable yet. The target, to be replaced by an example that a test runs:
+Fetching works today. Set a User-Agent that names you and a contact address (the SEC requires it), then fetch the filings you want; documents are cached under `.filingstrawl/` and never fetched twice:
+
+```bash
+export FILINGSTRAWL_USER_AGENT="Jane Doe jane@example.com"
+uv run filingstrawl fetch --cik 7084 --form 10-K --form 10-K/A --from 2024-01-01 --to 2025-12-31
+```
+
+Search is not usable yet. The target, to be replaced by an example that a test runs:
 
 ```python
 # Target API, not working code.

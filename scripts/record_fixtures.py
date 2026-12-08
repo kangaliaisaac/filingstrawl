@@ -48,9 +48,20 @@ CIKS = [
 ]
 CORPUS = Filters(frozenset(CIKS), NEEDED_FORMS, date(2024, 1, 1), date(2025, 12, 31))
 # Companies that have attached the annual report to shareholders (EX-13) to a 10-K.
-EX13_CANDIDATES = [80424, 315189, 40987, 48465, 200406]
+EX13_CANDIDATES = [
+    80424,
+    315189,
+    40987,
+    48465,
+    200406,
+    18230,
+    55785,
+    89800,
+    32604,
+    79879,
+]
 EX13_FILTERS = Filters(
-    frozenset(), frozenset({"10-K"}), date(2019, 1, 1), date(2025, 12, 31)
+    frozenset(), frozenset({"10-K"}), date(2010, 1, 1), date(2025, 12, 31)
 )
 OUT = Path("tests/fixtures")
 KEPT_ROWS = 8
@@ -127,7 +138,9 @@ def record_ex13_fallback(fetcher: Fetcher) -> None:
         filters = Filters(
             frozenset({cik}), EX13_FILTERS.forms, EX13_FILTERS.start, EX13_FILTERS.end
         )
-        for filing in list_filings(fetcher.get_json, cik, filters):
+        tenks = list_filings(fetcher.get_json, cik, filters)
+        print(cik, len(tenks), "10-Ks to check")
+        for filing in tenks:
             page = fetcher.get(document_url(filing, index_name(filing)))
             if any(
                 r.kind.startswith("EX-13")

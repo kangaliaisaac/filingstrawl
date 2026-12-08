@@ -45,16 +45,19 @@ def fixture_bytes(name: str) -> bytes:
     return (FIXTURES / name).read_bytes()
 
 
+def filing_from_row(row: dict[str, str | int]) -> Filing:
+    return Filing(
+        cik=int(row["cik"]),
+        company=str(row["company"]),
+        accession=str(row["accession"]),
+        form=str(row["form"]),
+        filed=date.fromisoformat(str(row["filed"])),
+        report=date.fromisoformat(str(row["report"])) if row["report"] else None,
+        primary_document=str(row["primary_document"]),
+    )
+
+
 def recorded_filing(accession: str) -> Filing:
     """A filing of the recorded corpus listing, by accession number."""
     rows = json.loads(fixture_bytes("corpus.json"))
-    row = next(r for r in rows if r["accession"] == accession)
-    return Filing(
-        cik=row["cik"],
-        company=row["company"],
-        accession=row["accession"],
-        form=row["form"],
-        filed=date.fromisoformat(row["filed"]),
-        report=date.fromisoformat(row["report"]) if row["report"] else None,
-        primary_document=row["primary_document"],
-    )
+    return filing_from_row(next(r for r in rows if r["accession"] == accession))

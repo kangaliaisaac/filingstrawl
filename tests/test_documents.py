@@ -1,6 +1,13 @@
+import json
 from datetime import date
 
-from fakes import FakeClock, ScriptedTransport, fixture_bytes, recorded_filing
+from fakes import (
+    FakeClock,
+    ScriptedTransport,
+    filing_from_row,
+    fixture_bytes,
+    recorded_filing,
+)
 
 from filingstrawl.cache import MemoryCache
 from filingstrawl.edgar import Filing, documents_to_take, needs_index, parse_index
@@ -88,3 +95,13 @@ def test_an_8k_fetch_asks_for_the_index_page_then_only_the_documents_it_takes() 
     assert len(transport.calls) == 3
     fetch_documents(fetcher, cache, filing)
     assert len(transport.calls) == 3  # the index page is cached too
+
+
+def test_a_10k_with_an_ex13_takes_it_and_no_look_alike_exhibit() -> None:
+    # Procter & Gamble's 2011 10-K: the corpus companies filed none with an EX-13,
+    # so this is a recorded real response from another company (spec section 10).
+    filing = filing_from_row(json.loads(fixture_bytes("ex13_filing.json")))
+    rows = parse_index(fixture_bytes("index_10-K-EX-13.htm").decode())
+    kinds = {row.kind for row in rows}
+    assert {"EX-10.13", "EX-99.1", "EX-21"} <= kinds  # look-alikes are on the page
+    assert documents_to_take(filing, rows) == ["fy1110k.htm", "exhibit13.htm"]
