@@ -106,6 +106,7 @@ def index_name(filing: Filing) -> str:
     return f"{filing.accession}-index.htm"
 
 
+# The order is the unpacking order in parse_filings.
 BLOCK_COLUMNS = (
     "form",
     "filingDate",
@@ -147,6 +148,9 @@ def check_history(history: object) -> Mapping[str, Any]:
     files = filings.get("files")
     if not isinstance(files, list) or not all(_is_file_entry(f) for f in files):
         raise MalformedHistoryError("the list of older history files is malformed")
+    for entry in files:  # whatever the filters, the same history gets the same verdict
+        _day(entry["filingFrom"])
+        _day(entry["filingTo"])
     check_block(filings.get("recent"))
     return history
 
