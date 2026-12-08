@@ -53,7 +53,7 @@
     "title": "Sections",
     "spec": "3 Sections",
     "acceptance": "item headings are recognised and the table of contents is not; S-1 and DEF 14A text is in `document`",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f08",
