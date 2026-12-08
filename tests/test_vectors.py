@@ -1,0 +1,94 @@
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+from fakes import FakeEmbedder
+
+from filingstrawl.embed import (
+    DEFAULT_MAX_TOKENS,
+    EmbeddingError,
+    InputType,
+    TokenCeilingError,
+    check_ceiling,
+)
+from filingstrawl.vectors import EMPTY, VectorStore, fill_missing, keep_only, load, save
+
+TEXTS = {"fp1": "one two three", "fp2": "four five", "fp3": "six"}
+
+
+def test_every_text_gets_a_vector_of_the_identity_width() -> None:
+    embedder = FakeEmbedder(dimension=8)
+    store = fill_missing(EMPTY, TEXTS, embedder, 1000)
+    assert set(store.vectors) == set(TEXTS)
+    assert all(len(v) == 8 for v in store.vectors.values())
+    assert store.identity == embedder.identity("document")
+
+
+def test_only_the_texts_without_a_vector_are_embedded() -> None:
+    embedder = FakeEmbedder()
+    store = fill_missing(EMPTY, {"fp1": TEXTS["fp1"]}, embedder, 1000)
+    embedder.calls.clear()
+
+    again = fill_missing(store, TEXTS, embedder, 1000)
+
+    assert embedder.embedded == [TEXTS["fp2"], TEXTS["fp3"]]
+    assert again.vectors["fp1"] == store.vectors["fp1"]
+
+
+def test_vectors_of_another_identity_are_not_reused() -> None:
+    old = fill_missing(EMPTY, TEXTS, FakeEmbedder(version="1"), 1000)
+    embedder = FakeEmbedder(version="2")
+    new = fill_missing(old, TEXTS, embedder, 1000)
+    assert sorted(embedder.embedded) == sorted(TEXTS.values())
+    assert new.identity == embedder.identity("document")
+
+
+def test_the_ceiling_stops_before_the_first_embed_call() -> None:
+    embedder = FakeEmbedder()
+    with pytest.raises(
+        TokenCeilingError, match=r"6 tokens.*ceiling of 5.*--max-tokens"
+    ):
+        fill_missing(EMPTY, TEXTS, embedder, 5)
+    assert embedder.counted == [6]
+    assert embedder.calls == []
+
+
+def test_a_build_exactly_at_the_ceiling_goes_ahead() -> None:
+    assert fill_missing(EMPTY, TEXTS, FakeEmbedder(), 6).vectors
+
+
+def test_the_ceiling_must_be_positive_and_has_a_default() -> None:
+    for bad in (0, -1):
+        with pytest.raises(ValueError, match="positive"):
+            check_ceiling(1, bad)
+    assert DEFAULT_MAX_TOKENS == 15_000_000
+
+
+def test_a_vector_of_the_wrong_width_is_an_error() -> None:
+    class Short(FakeEmbedder):
+        def embed(self, texts: Sequence[str], input_type: InputType) -> list[bytes]:
+            return [b"xx" for _ in texts]
+
+    with pytest.raises(EmbeddingError, match="8 bytes"):
+        fill_missing(EMPTY, TEXTS, Short(), 1000)
+
+
+def test_a_failing_embedder_is_an_error_not_a_fallback() -> None:
+    with pytest.raises(EmbeddingError, match="down"):
+        fill_missing(EMPTY, TEXTS, FakeEmbedder(broken=True), 1000)
+
+
+def test_the_store_survives_a_round_trip_to_disk(tmp_path: Path) -> None:
+    store = fill_missing(EMPTY, TEXTS, FakeEmbedder(), 1000)
+    save(store, tmp_path)
+    assert load(tmp_path) == store
+    save(EMPTY, tmp_path)
+    assert load(tmp_path) == EMPTY
+
+
+def test_keeping_only_the_texts_still_indexed() -> None:
+    store = fill_missing(EMPTY, TEXTS, FakeEmbedder(), 1000)
+    kept = keep_only(store, {"fp1", "fp3", "gone"})
+    assert set(kept.vectors) == {"fp1", "fp3"}
+    assert kept.identity == store.identity
+    assert isinstance(kept, VectorStore)

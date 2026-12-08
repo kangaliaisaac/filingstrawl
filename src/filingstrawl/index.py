@@ -1,0 +1,305 @@
+"""Building and loading the index: a directory of files, switched in atomically.
+
+`<root>/CURRENT` names the live build directory. A build writes a complete new
+directory beside the live one and only then replaces `CURRENT`, so a reader sees the
+old index or the new one, and a build that fails leaves the old one in place.
+"""
+
+import hashlib
+import json
+import shutil
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from filingstrawl import vectors
+from filingstrawl.atomic import write_atomically
+from filingstrawl.cache import DocumentCache, FilingRecord
+from filingstrawl.chunk import CHUNKER_VERSION, Chunk, chunk_document
+from filingstrawl.edgar import Filing, filing_from_json, filing_to_json
+from filingstrawl.embed import (
+    DEFAULT_MAX_TOKENS,
+    Embedder,
+    EmbeddingIdentity,
+)
+from filingstrawl.inverted import InvertedIndex, build_inverted
+from filingstrawl.sections import find_sections
+from filingstrawl.text import EXTRACTOR_VERSION, extract_text
+from filingstrawl.vectors import EMPTY, VectorStore, fill_missing, keep_only
+
+SCHEMA_VERSION = 1
+CURRENT = "CURRENT"
+BUILD = "build-"
+KEPT_BUILDS = 2  # the new one and the one before it
+
+
+class MissingDocumentError(RuntimeError):
+    """A filing was recorded as fetched but one of its documents is not in the cache."""
+
+
+@dataclass(frozen=True)
+class ManifestDocument:
+    accession: str
+    name: str
+    sha256: str
+    chunks: int
+    has_vectors: bool
+
+
+@dataclass(frozen=True)
+class Manifest:
+    schema_version: int
+    extractor_version: str
+    chunker_version: str
+    embedding: EmbeddingIdentity | None
+    dedup_version: str | None  # card 07: groups of near-duplicates
+    documents: tuple[ManifestDocument, ...]
+
+
+@dataclass(frozen=True)
+class Index:
+    directory: Path
+    manifest: Manifest
+    filings: dict[str, Filing]  # by accession
+    texts: dict[tuple[str, str], str]  # canonical text by (accession, document)
+    chunks: list[Chunk]
+    inverted: InvertedIndex
+    vectors: VectorStore
+
+
+@dataclass(frozen=True)
+class BuildReport:
+    index: Index
+    reused: int  # documents taken from the previous build without extracting again
+    embedded: int  # vectors that had to be computed
+
+
+@dataclass(frozen=True)
+class _Document:
+    record: FilingRecord
+    name: str
+    sha256: str
+    text: str
+    chunks: list[Chunk]
+
+
+def _current(root: Path) -> Path | None:
+    pointer = root / CURRENT
+    return root / pointer.read_text().strip() if pointer.is_file() else None
+
+
+def _manifest_to_json(manifest: Manifest) -> str:
+    return json.dumps(asdict(manifest), indent=1)
+
+
+def _manifest_from_json(text: str) -> Manifest:
+    data = json.loads(text)
+    embedding = data["embedding"]
+    return Manifest(
+        schema_version=data["schema_version"],
+        extractor_version=data["extractor_version"],
+        chunker_version=data["chunker_version"],
+        embedding=EmbeddingIdentity(**embedding) if embedding else None,
+        dedup_version=data["dedup_version"],
+        documents=tuple(ManifestDocument(**d) for d in data["documents"]),
+    )
+
+
+def load_index(root: Path) -> Index | None:
+    """The live index, or None when nothing has been built yet."""
+    directory = _current(root)
+    if directory is None:
+        return None
+    manifest = _manifest_from_json((directory / "manifest.json").read_text())
+    filings = {
+        item["accession"]: filing_from_json(item)
+        for item in json.loads((directory / "filings.json").read_text())
+    }
+    texts = {
+        (d.accession, d.name): (
+            directory / "text" / d.accession / f"{d.name}.txt"
+        ).read_text()
+        for d in manifest.documents
+    }
+    chunks = []
+    for line in (directory / "chunks.jsonl").read_text().splitlines():
+        row = json.loads(line)
+        text = texts[(row["accession"], row["document"])][row["start"] : row["end"]]
+        chunks.append(Chunk(text=text, **row))
+    postings = {
+        term: dict(pairs)
+        for term, pairs in json.loads((directory / "postings.json").read_text()).items()
+    }
+    lengths = json.loads((directory / "lengths.json").read_text())
+    return Index(
+        directory, manifest, filings, texts, chunks,
+        InvertedIndex(postings, lengths), vectors.load(directory),
+    )  # fmt: skip
+
+
+@dataclass(frozen=True)
+class _Kept:
+    """A document of the previous build, ready to be taken as it is."""
+
+    sha256: str
+    text: str
+    chunks: list[Chunk]
+
+
+def _kept(previous: Index | None) -> dict[tuple[str, str], _Kept]:
+    """The previous build's documents, unless the rules that made them have changed."""
+    if previous is None:
+        return {}
+    manifest = previous.manifest
+    if (
+        manifest.schema_version != SCHEMA_VERSION
+        or manifest.extractor_version != EXTRACTOR_VERSION
+        or manifest.chunker_version != CHUNKER_VERSION
+    ):
+        return {}
+    chunks: dict[tuple[str, str], list[Chunk]] = {}
+    for chunk in previous.chunks:
+        chunks.setdefault((chunk.accession, chunk.document), []).append(chunk)
+    return {
+        (d.accession, d.name): _Kept(
+            d.sha256,
+            previous.texts[(d.accession, d.name)],
+            chunks.get((d.accession, d.name), []),
+        )
+        for d in manifest.documents
+    }
+
+
+def _document(
+    record: FilingRecord, name: str, data: bytes, kept: dict[tuple[str, str], _Kept]
+) -> tuple[_Document, bool]:
+    """One document, taken from the previous build when its bytes are unchanged."""
+    filing = record.filing
+    digest = hashlib.sha256(data).hexdigest()
+    old = kept.get((filing.accession, name))
+    if old and old.sha256 == digest:
+        return _Document(record, name, digest, old.text, old.chunks), True
+    text = extract_text(data, name)
+    primary = name == filing.primary_document
+    sections = find_sections(text, filing.form, is_primary=primary)
+    chunks = chunk_document(filing.accession, name, text, sections)
+    return _Document(record, name, digest, text, chunks), False
+
+
+def _documents(
+    records: Sequence[FilingRecord], cache: DocumentCache, previous: Index | None
+) -> tuple[list[_Document], int]:
+    """Every document of every filing, with how many came from the previous build."""
+    kept = _kept(previous)
+    taken = []
+    for record in records:
+        for name in record.documents:
+            data = cache.get(record.filing.accession, name)
+            if data is None:
+                msg = f"{record.filing.accession} {name} is not in the document cache"
+                raise MissingDocumentError(msg + "; fetch it again")
+            taken.append(_document(record, name, data, kept))
+    return [d for d, _ in taken], sum(reused for _, reused in taken)
+
+
+def _vectors_for(
+    chunks: list[Chunk],
+    previous: Index | None,
+    embedder: Embedder | None,
+    max_tokens: int,
+) -> VectorStore:
+    """The vectors for these chunks: filled in when there is an embedder, else kept."""
+    start = previous.vectors if previous else EMPTY
+    if embedder:
+        texts = {c.fingerprint: c.text for c in chunks}
+        return fill_missing(start, texts, embedder, max_tokens)
+    return keep_only(start, {c.fingerprint for c in chunks})
+
+
+def _listed(document: _Document, store: VectorStore) -> ManifestDocument:
+    chunks = document.chunks
+    has_vectors = bool(chunks) and all(c.fingerprint in store.vectors for c in chunks)
+    return ManifestDocument(
+        document.record.filing.accession,
+        document.name,
+        document.sha256,
+        len(chunks),
+        has_vectors,
+    )
+
+
+def _write(directory: Path, index: Index) -> None:
+    directory.mkdir(parents=True)
+    (directory / "manifest.json").write_text(_manifest_to_json(index.manifest))
+    (directory / "filings.json").write_text(
+        json.dumps([filing_to_json(f) for f in index.filings.values()], indent=1)
+    )
+    for (accession, name), text in index.texts.items():
+        target = directory / "text" / accession / f"{name}.txt"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+    rows = ({k: v for k, v in asdict(c).items() if k != "text"} for c in index.chunks)
+    (directory / "chunks.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    postings = {t: sorted(p.items()) for t, p in index.inverted.postings.items()}
+    (directory / "postings.json").write_text(json.dumps(postings))
+    (directory / "lengths.json").write_text(json.dumps(index.inverted.lengths))
+    vectors.save(index.vectors, directory)
+
+
+def _next_name(root: Path) -> str:
+    numbers = [int(p.name[len(BUILD) :]) for p in root.glob(f"{BUILD}[0-9]*")]
+    return f"{BUILD}{max(numbers, default=0) + 1:06d}"
+
+
+def _prune(root: Path, keep: set[str]) -> None:
+    for path in [*root.glob(f"{BUILD}*"), *root.glob(f".{BUILD}*")]:
+        if path.is_dir() and path.name not in keep:
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def build_index(
+    root: Path,
+    records: Sequence[FilingRecord],
+    cache: DocumentCache,
+    embedder: Embedder | None = None,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+) -> BuildReport:
+    """Build a new index from the fetched filings and switch it in.
+
+    With an embedder, chunks without a vector get one (never past `max_tokens`);
+    without one, the vectors of unchanged text are kept.
+    """
+    previous = load_index(root)
+    documents, reused = _documents(records, cache, previous)
+    chunks = [c for d in documents for c in d.chunks]
+    store = _vectors_for(chunks, previous, embedder, max_tokens)
+    manifest = Manifest(
+        schema_version=SCHEMA_VERSION,
+        extractor_version=EXTRACTOR_VERSION,
+        chunker_version=CHUNKER_VERSION,
+        embedding=store.identity,
+        dedup_version=None,
+        documents=tuple(_listed(d, store) for d in documents),
+    )
+    name = _next_name(root)
+    index = Index(
+        root / name,
+        manifest,
+        {d.record.filing.accession: d.record.filing for d in documents},
+        {(d.record.filing.accession, d.name): d.text for d in documents},
+        chunks,
+        build_inverted([c.text for c in chunks]),
+        store,
+    )
+    scratch = root / f".{name}.part"
+    try:
+        _write(scratch, index)
+        scratch.rename(index.directory)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)  # nothing left if it was renamed
+    live = _current(root)
+    write_atomically(root / CURRENT, name.encode())
+    _prune(root, {name, *([live.name] if live else [])})
+    same = previous and previous.vectors.identity == store.identity
+    known = set(previous.vectors.vectors) if previous and same else set()
+    return BuildReport(index, reused, len(set(store.vectors) - known))

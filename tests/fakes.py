@@ -1,11 +1,13 @@
 """Offline stand-ins for the network and the clock."""
 
+import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
 from filingstrawl.edgar import Filing
+from filingstrawl.embed import EmbeddingError, EmbeddingIdentity, InputType
 
 
 class FakeClock:
@@ -74,3 +76,39 @@ class MemoryCache:
 
     def put(self, accession: str, name: str, data: bytes) -> None:
         self._documents[(accession, name)] = data
+
+
+class FakeEmbedder:
+    """A deterministic embedder that records what it was asked, and costs nothing."""
+
+    def __init__(
+        self, version: str = "1", dimension: int = 8, *, broken: bool = False
+    ) -> None:
+        self.version = version
+        self.dimension = dimension
+        self.broken = broken
+        self.counted: list[int] = []
+        self.calls: list[list[str]] = []  # the texts of each embed call
+
+    def identity(self, input_type: InputType) -> EmbeddingIdentity:
+        return EmbeddingIdentity(
+            "fake-embed", self.dimension, "int8", input_type, self.version
+        )
+
+    def count_tokens(self, texts: Sequence[str]) -> int:
+        self.counted.append(sum(len(text.split()) for text in texts))
+        return self.counted[-1]
+
+    def embed(self, texts: Sequence[str], input_type: InputType) -> list[bytes]:
+        self.calls.append(list(texts))
+        if self.broken:
+            msg = "the embedding service is down"
+            raise EmbeddingError(msg)
+        return [
+            hashlib.sha256(f"{text}|{input_type}".encode()).digest()[: self.dimension]
+            for text in texts
+        ]
+
+    @property
+    def embedded(self) -> list[str]:
+        return [text for call in self.calls for text in call]

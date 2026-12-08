@@ -1,4 +1,4 @@
-"""The command line: `filingstrawl fetch`."""
+"""The command line: `filingstrawl fetch` and `filingstrawl index`."""
 
 import argparse
 import os
@@ -8,8 +8,14 @@ from datetime import date
 from pathlib import Path
 from typing import TextIO
 
-from filingstrawl.cache import DiskCache, DocumentCache, UnsafeNameError
+from filingstrawl.cache import DiskCache, UnsafeNameError
 from filingstrawl.edgar import Filters, InvalidFiltersError, MalformedHistoryError
+from filingstrawl.embed import (
+    DEFAULT_MAX_TOKENS,
+    Embedder,
+    EmbeddingError,
+    TokenCeilingError,
+)
 from filingstrawl.fetch import (
     Clock,
     EdgarError,
@@ -22,6 +28,15 @@ from filingstrawl.fetch import (
     urllib_transport,
     user_agent_from_env,
 )
+from filingstrawl.index import MissingDocumentError, build_index
+
+
+def _positive(text: str) -> int:
+    number = int(text)
+    if number < 1:
+        msg = f"{text} is not a positive number"
+        raise argparse.ArgumentTypeError(msg)
+    return number
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -33,6 +48,10 @@ def _parser() -> argparse.ArgumentParser:
     fetch.add_argument("--from", dest="start", type=date.fromisoformat, required=True)
     fetch.add_argument("--to", dest="end", type=date.fromisoformat, required=True)
     fetch.add_argument("--cache-dir", type=Path, default=Path(".filingstrawl"))
+    index = commands.add_parser("index", help="build the index from fetched filings")
+    index.add_argument("--cache-dir", type=Path, default=Path(".filingstrawl"))
+    index.add_argument("--index-dir", type=Path, help="default: <cache-dir>/index")
+    index.add_argument("--max-tokens", type=_positive, default=DEFAULT_MAX_TOKENS)
     return parser
 
 
@@ -41,7 +60,7 @@ def _report(message: str) -> None:
 
 
 def _fetch_company(
-    fetcher: Fetcher, cache: DocumentCache, cik: int, filters: Filters, out: TextIO
+    fetcher: Fetcher, cache: DiskCache, cik: int, filters: Filters, out: TextIO
 ) -> tuple[int, int]:
     """Fetch one company's filings; what fails is reported and skipped.
 
@@ -64,23 +83,18 @@ def _fetch_company(
             skipped += 1
             continue
         names = ", ".join(document.name for document in documents)
+        cache.log.record(filing, [document.name for document in documents])
         out.write(f"{filing.accession} {filing.form} {filing.filed}: {names}\n")
     return 0, skipped
 
 
-def run(
-    argv: Sequence[str],
+def _fetch(
+    args: argparse.Namespace,
     environ: Mapping[str, str],
     transport: Transport,
     clock: Clock,
     out: TextIO,
 ) -> int:
-    """Run one command with its edges passed in; returns the exit status.
-
-    0 when everything asked for was fetched, 1 when something was skipped, 2 when
-    the command could not start (no User-Agent, filters that select nothing).
-    """
-    args = _parser().parse_args(argv)
     try:
         filters = Filters(
             frozenset(args.cik), frozenset(args.form), args.start, args.end
@@ -102,6 +116,52 @@ def run(
             "a document name that is not plain is refused every time."
         )
     return 1 if companies or filings else 0
+
+
+def embedder_from_env(environ: Mapping[str, str]) -> Embedder | None:
+    """The embedder to use: none without a key, so the index has no vectors."""
+    return None  # the Voyage adapter is wired in here when VOYAGE_API_KEY is set
+
+
+def _index(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) -> int:
+    cache = DiskCache(args.cache_dir)
+    root = args.index_dir or args.cache_dir / "index"
+    try:
+        report = build_index(
+            root,
+            cache.log.records(),
+            cache,
+            embedder_from_env(environ),
+            args.max_tokens,
+        )
+    except (TokenCeilingError, EmbeddingError, MissingDocumentError) as error:
+        _report(str(error))
+        return 1
+    documents = report.index.manifest.documents
+    with_vectors = sum(d.has_vectors for d in documents)
+    out.write(
+        f"indexed {len(documents)} documents ({report.reused} reused), "
+        f"{len(report.index.chunks)} chunks, vectors for {with_vectors} documents\n"
+    )
+    return 0
+
+
+def run(
+    argv: Sequence[str],
+    environ: Mapping[str, str],
+    transport: Transport,
+    clock: Clock,
+    out: TextIO,
+) -> int:
+    """Run one command with its edges passed in; returns the exit status.
+
+    0 when everything asked for was done, 1 when something was skipped or failed,
+    2 when the command could not start (no User-Agent, filters that select nothing).
+    """
+    args = _parser().parse_args(argv)
+    if args.command == "index":
+        return _index(args, environ, out)
+    return _fetch(args, environ, transport, clock, out)
 
 
 def main() -> None:

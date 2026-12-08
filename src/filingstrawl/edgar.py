@@ -77,6 +77,30 @@ class Filing:
     primary_document: str
 
 
+def filing_to_json(filing: Filing) -> dict[str, Any]:
+    return {
+        "cik": filing.cik,
+        "company": filing.company,
+        "accession": filing.accession,
+        "form": filing.form,
+        "filed": filing.filed.isoformat(),
+        "report": filing.report.isoformat() if filing.report else "",
+        "primary_document": filing.primary_document,
+    }
+
+
+def filing_from_json(data: Mapping[str, Any]) -> Filing:
+    return Filing(
+        cik=data["cik"],
+        company=data["company"],
+        accession=data["accession"],
+        form=data["form"],
+        filed=date.fromisoformat(data["filed"]),
+        report=date.fromisoformat(data["report"]) if data["report"] else None,
+        primary_document=data["primary_document"],
+    )
+
+
 @dataclass(frozen=True)
 class Document:
     accession: str
