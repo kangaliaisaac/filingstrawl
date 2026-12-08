@@ -61,7 +61,7 @@
     "title": "Chunker",
     "spec": "3 Chunks",
     "acceptance": "chunks never cross a section, never overlap, stay within 350 words, and each text is exactly `canonical[start:end]`; long blocks split at sentence ends, then lines, then words",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f09",

@@ -3,6 +3,8 @@
 import re
 from dataclasses import dataclass
 
+from filingstrawl.text import Block, split_blocks
+
 # Forms whose primary document is organised by item headings. The others
 # (`S-1`, `DEF 14A`, the late-filing notices) are all one `document` section: their
 # "Item" lines are proposals or exhibits' parts, not a structure to search by.
@@ -26,26 +28,7 @@ class Section:
     end: int
 
 
-@dataclass(frozen=True)
-class _Block:
-    start: int
-    end: int
-    text: str
-
-    @property
-    def words(self) -> int:
-        return len(self.text.split())
-
-
-def _blocks(text: str) -> list[_Block]:
-    blocks, position = [], 0
-    for part in text.split("\n\n"):
-        blocks.append(_Block(position, position + len(part), part))
-        position += len(part) + 2
-    return blocks
-
-
-def _heading_blocks(blocks: list[_Block]) -> list[int]:
+def _heading_blocks(blocks: list[Block]) -> list[int]:
     """Indexes of the blocks that look like a heading, table of contents excluded."""
     candidates = [
         i
@@ -72,7 +55,7 @@ def find_sections(text: str, form: str, *, is_primary: bool) -> list[Section]:
     """
     if not text:
         return []
-    blocks = _blocks(text)
+    blocks = split_blocks(text)
     headings = _heading_blocks(blocks) if form in ITEM_FORMS and is_primary else []
     # A page header such as "Item 1. BUSINESS (Continued)" continues its section.
     starts = [i for i in headings if not CONTINUED.search(blocks[i].text)]

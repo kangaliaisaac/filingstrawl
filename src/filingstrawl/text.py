@@ -5,6 +5,8 @@ always give the same text; `EXTRACTOR_VERSION` names the rules below.
 """
 
 import re
+from dataclasses import dataclass
+from functools import cached_property
 from html.parser import HTMLParser
 
 EXTRACTOR_VERSION = "1"
@@ -20,6 +22,28 @@ VOID_TAGS = frozenset(
 )
 TABLE_PARTS = frozenset({"tr", "td", "th"})
 SPACES = re.compile(r"\s+")  # also matches the non-breaking space
+
+
+@dataclass(frozen=True)
+class Block:
+    """One block of the canonical text and where it sits in it."""
+
+    start: int
+    end: int
+    text: str
+
+    @cached_property
+    def words(self) -> int:
+        return len(self.text.split())
+
+
+def split_blocks(text: str) -> list[Block]:
+    """The blocks of a canonical text, which are separated by one blank line."""
+    blocks, position = [], 0
+    for part in text.split("\n\n"):
+        blocks.append(Block(position, position + len(part), part))
+        position += len(part) + 2
+    return blocks
 
 
 def _collapse(text: str) -> str:
