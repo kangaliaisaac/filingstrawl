@@ -8,7 +8,7 @@ from datetime import date
 from pathlib import Path
 from typing import TextIO
 
-from filingstrawl.cache import DiskCache, UnsafeNameError
+from filingstrawl.cache import DiskCache, DocumentCache, UnsafeNameError
 from filingstrawl.edgar import Filters, InvalidFiltersError
 from filingstrawl.fetch import (
     Clock,
@@ -36,6 +36,36 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _report(message: str) -> None:
+    sys.stderr.write(f"filingstrawl: {message}\n")
+
+
+def _fetch_company(
+    fetcher: Fetcher, cache: DocumentCache, cik: int, filters: Filters, out: TextIO
+) -> int:
+    """Fetch one company's filings; a filing that fails is reported and skipped.
+
+    Returns how many were skipped, so one odd filing never blocks the rest of a
+    corpus run.
+    """
+    try:
+        filings = list_filings(fetcher.get_json, cik, filters)
+    except EdgarError as error:
+        _report(f"skipped company {cik}: {error}")
+        return 1
+    skipped = 0
+    for filing in filings:
+        try:
+            documents = fetch_documents(fetcher, cache, filing)
+        except (EdgarError, UnsafeNameError) as error:
+            _report(f"skipped {filing.accession} {filing.form}: {error}")
+            skipped += 1
+            continue
+        names = ", ".join(document.name for document in documents)
+        out.write(f"{filing.accession} {filing.form} {filing.filed}: {names}\n")
+    return skipped
+
+
 def run(
     argv: Sequence[str],
     environ: Mapping[str, str],
@@ -43,26 +73,30 @@ def run(
     clock: Clock,
     out: TextIO,
 ) -> int:
-    """Run one command with its edges passed in; returns the exit status."""
+    """Run one command with its edges passed in; returns the exit status.
+
+    0 when everything asked for was fetched, 1 when something was skipped, 2 when
+    the command could not start (no User-Agent, filters that select nothing).
+    """
     args = _parser().parse_args(argv)
     try:
         filters = Filters(
             frozenset(args.cik), frozenset(args.form), args.start, args.end
         )
         fetcher = Fetcher(user_agent_from_env(environ), transport, clock)
-        cache = DiskCache(args.cache_dir)
-        for cik in sorted(filters.ciks):
-            for filing in list_filings(fetcher.get_json, cik, filters):
-                documents = fetch_documents(fetcher, cache, filing)
-                names = ", ".join(document.name for document in documents)
-                out.write(f"{filing.accession} {filing.form} {filing.filed}: {names}\n")
     except (MissingUserAgentError, InvalidFiltersError) as error:
-        sys.stderr.write(f"filingstrawl: {error}\n")
+        _report(str(error))
         return 2
-    except (EdgarError, UnsafeNameError) as error:
-        sys.stderr.write(f"filingstrawl: {error}\n")
-        return 1
-    return 0
+    cache = DiskCache(args.cache_dir)
+    skipped = sum(
+        _fetch_company(fetcher, cache, cik, filters, out)
+        for cik in sorted(filters.ciks)
+    )
+    if skipped:
+        _report(
+            f"{skipped} skipped; run again to retry them (fetched documents are cached)"
+        )
+    return 1 if skipped else 0
 
 
 def main() -> None:

@@ -181,9 +181,13 @@ def needs_index(form: str) -> bool:
 
 
 def exhibits_taken(form: str, rows: Sequence[IndexRow]) -> list[str]:
-    """The exhibits the form's rule asks for: types that start with the wanted one."""
+    """The exhibits the form's rule asks for: the wanted type and its numbered parts."""
     wanted = EXHIBIT_TAKEN.get(form)
-    return [row.name for row in rows if wanted and row.kind.startswith(wanted)]
+    return [
+        row.name
+        for row in rows
+        if wanted and (row.kind == wanted or row.kind.startswith(wanted + "."))
+    ]
 
 
 def documents_to_take(filing: Filing, rows: Sequence[IndexRow]) -> list[str]:

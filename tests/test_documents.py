@@ -10,7 +10,13 @@ from fakes import (
     recorded_filing,
 )
 
-from filingstrawl.edgar import Filing, documents_to_take, needs_index, parse_index
+from filingstrawl.edgar import (
+    Filing,
+    IndexRow,
+    documents_to_take,
+    needs_index,
+    parse_index,
+)
 from filingstrawl.fetch import Fetcher, fetch_documents
 
 QUARTERLY = Filing(
@@ -111,3 +117,19 @@ def test_an_8k_without_an_ex99_takes_its_primary_document_alone() -> None:
     filing = recorded_filing("0001193125-24-072814")
     rows = parse_index(fixture_bytes("index_8-K-plain.htm").decode())
     assert documents_to_take(filing, rows) == [filing.primary_document]
+
+
+def test_only_the_wanted_exhibit_type_and_its_numbered_parts_are_taken() -> None:
+    filing = recorded_filing("0000007084-24-000009")
+    rows = [
+        IndexRow("a.htm", "EX-13"),
+        IndexRow("b.htm", "EX-13.1"),
+        IndexRow("c.htm", "EX-130"),
+        IndexRow("d.htm", "EX-131"),
+        IndexRow("e.htm", "EX-13A"),
+    ]
+    assert documents_to_take(filing, rows) == [
+        filing.primary_document,
+        "a.htm",
+        "b.htm",
+    ]
