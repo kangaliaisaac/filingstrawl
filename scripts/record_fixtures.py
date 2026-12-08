@@ -4,6 +4,8 @@ Run once from the repo root, with FILINGSTRAWL_USER_AGENT set to your name and a
 contact address:  uv run python scripts/record_fixtures.py
 If no company in the corpus filed a 10-K with an EX-13, add the argument `ex13` to
 record one from another company (spec section 10 allows a recorded real response).
+The argument `documents` records the real documents the text, section and chunk tests
+read, into tests/fixtures/docs/ (large ones cut after a stated number of bytes).
 
 It writes tests/fixtures/: a trimmed submissions response and one older-history file,
 the corpus listing for the spec's 11 companies, and filing index pages. The recordings
@@ -17,6 +19,7 @@ from datetime import date
 from pathlib import Path
 
 from filingstrawl.edgar import (
+    ARCHIVE_URL,
     EXHIBIT_TAKEN,
     NEEDED_FORMS,
     Filing,
@@ -65,6 +68,15 @@ EX13_CANDIDATES = [
 EX13_FROM, EX13_TO = date(2010, 1, 1), date(2025, 12, 31)
 OUT = Path("tests/fixtures")
 KEPT_ROWS = 8
+# (cik, accession, document, bytes kept or None for all). The cut ones are named
+# `<name>.first<N>k.htm`: the parser has to cope with a document that ends mid-tag.
+DOCUMENTS = [
+    (7084, "0000007084-24-000034", "adm-20241104.htm", None),  # 8-K, Item 4.02
+    (7084, "0001193125-24-054362", "d33594dnt10k.htm", None),  # NT 10-K
+    (93410, "0000093410-25-000130", "cvx-20250728.htm", None),  # 8-K/A, Item 5.02
+    (7084, "0000007084-24-000009", "adm-20231231.htm", 400_000),  # 10-K
+    (7084, "0000007084-24-000051", "adm-20231231.htm", 400_000),  # 10-K/A
+]
 
 
 def trimmed(block: dict[str, list[str]]) -> dict[str, list[str]]:
@@ -154,9 +166,24 @@ def record_ex13_fallback(fetcher: Fetcher) -> None:
     print("no EX-13 found among", EX13_CANDIDATES)
 
 
+def record_documents(fetcher: Fetcher) -> None:
+    folder = OUT / "docs"
+    folder.mkdir(parents=True, exist_ok=True)
+    for cik, accession, name, kept in DOCUMENTS:
+        url = f"{ARCHIVE_URL}{cik}/{accession.replace('-', '')}/{name}"
+        data = fetcher.get(url)
+        stem, suffix = name.rsplit(".", 1)
+        target = f"{accession}_{stem}" + (f".first{kept // 1000}k" if kept else "")
+        (folder / f"{target}.{suffix}").write_bytes(data[:kept])
+        print("recorded", target, len(data[:kept]), "of", len(data), "bytes")
+
+
 def main() -> None:
     fetcher = Fetcher(user_agent_from_env(os.environ), urllib_transport, SystemClock())
     OUT.mkdir(parents=True, exist_ok=True)
+    if sys.argv[1:] == ["documents"]:
+        record_documents(fetcher)
+        return
     if sys.argv[1:] == ["ex13"]:
         record_ex13_fallback(fetcher)
         return
