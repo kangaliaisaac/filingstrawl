@@ -61,3 +61,16 @@ def recorded_filing(accession: str) -> Filing:
     """A filing of the recorded corpus listing, by accession number."""
     rows = json.loads(fixture_bytes("corpus.json"))
     return filing_from_row(next(r for r in rows if r["accession"] == accession))
+
+
+class MemoryCache:
+    """A document cache in a dict, for tests."""
+
+    def __init__(self) -> None:
+        self._documents: dict[tuple[str, str], bytes] = {}
+
+    def get(self, accession: str, name: str) -> bytes | None:
+        return self._documents.get((accession, name))
+
+    def put(self, accession: str, name: str, data: bytes) -> None:
+        self._documents[(accession, name)] = data

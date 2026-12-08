@@ -3,13 +3,13 @@ from datetime import date
 
 from fakes import (
     FakeClock,
+    MemoryCache,
     ScriptedTransport,
     filing_from_row,
     fixture_bytes,
     recorded_filing,
 )
 
-from filingstrawl.cache import MemoryCache
 from filingstrawl.edgar import Filing, documents_to_take, needs_index, parse_index
 from filingstrawl.fetch import Fetcher, fetch_documents
 
@@ -105,3 +105,9 @@ def test_a_10k_with_an_ex13_takes_it_and_no_look_alike_exhibit() -> None:
     kinds = {row.kind for row in rows}
     assert {"EX-10.13", "EX-99.1", "EX-21"} <= kinds  # look-alikes are on the page
     assert documents_to_take(filing, rows) == ["fy1110k.htm", "exhibit13.htm"]
+
+
+def test_an_8k_without_an_ex99_takes_its_primary_document_alone() -> None:
+    filing = recorded_filing("0001193125-24-072814")
+    rows = parse_index(fixture_bytes("index_8-K-plain.htm").decode())
+    assert documents_to_take(filing, rows) == [filing.primary_document]

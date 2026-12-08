@@ -29,7 +29,11 @@ SUBMISSIONS_URL = "https://data.sec.gov/submissions/"
 ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/"
 
 
-class UnsupportedFormError(ValueError):
+class InvalidFiltersError(ValueError):
+    """Filters that cannot select anything, or that ask for more than v0.1 takes."""
+
+
+class UnsupportedFormError(InvalidFiltersError):
     """A form outside the v0.1 list: add a test for it before fetching it."""
 
 
@@ -43,6 +47,9 @@ class Filters:
     end: date
 
     def __post_init__(self) -> None:
+        if self.start > self.end:
+            msg = f"the date range is empty: {self.start} is after {self.end}"
+            raise InvalidFiltersError(msg)
         unknown = sorted(self.forms - NEEDED_FORMS)
         if unknown:
             msg = (
@@ -173,8 +180,13 @@ def needs_index(form: str) -> bool:
     return form in EXHIBIT_TAKEN
 
 
+def exhibits_taken(form: str, rows: Sequence[IndexRow]) -> list[str]:
+    """The exhibits the form's rule asks for: types that start with the wanted one."""
+    wanted = EXHIBIT_TAKEN.get(form)
+    return [row.name for row in rows if wanted and row.kind.startswith(wanted)]
+
+
 def documents_to_take(filing: Filing, rows: Sequence[IndexRow]) -> list[str]:
     """The primary document first, then the exhibits the form's rule asks for."""
-    wanted = EXHIBIT_TAKEN.get(filing.form)
-    exhibits = [row.name for row in rows if wanted and row.kind.startswith(wanted)]
+    exhibits = exhibits_taken(filing.form, rows)
     return list(dict.fromkeys([filing.primary_document, *exhibits]))

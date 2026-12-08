@@ -2,6 +2,7 @@ import pytest
 from fakes import FakeClock, ScriptedTransport
 
 from filingstrawl.fetch import (
+    NETWORK_ERROR,
     EdgarError,
     Fetcher,
     MissingUserAgentError,
@@ -72,3 +73,20 @@ def test_a_missing_page_fails_at_once() -> None:
 def test_get_json_parses_the_body() -> None:
     fetcher, _, _ = make({URL: [(200, b'{"name": "CHEVRON CORP"}')]})
     assert fetcher.get_json(URL)["name"] == "CHEVRON CORP"
+
+
+def test_a_request_that_never_got_an_answer_is_retried_and_then_says_so() -> None:
+    fetcher, transport, _ = make({URL: [(NETWORK_ERROR, b""), (200, b"ok")]})
+    assert fetcher.get(URL) == b"ok"
+    assert len(transport.calls) == 2
+
+    fetcher, transport, _ = make({URL: [(NETWORK_ERROR, b"")]})
+    with pytest.raises(EdgarError, match="could not be reached"):
+        fetcher.get(URL)
+    assert len(transport.calls) == 4
+
+
+def test_a_body_that_is_not_json_fails_with_the_url() -> None:
+    fetcher, _, _ = make({URL: [(200, b"<html>blocked</html>")]})
+    with pytest.raises(EdgarError, match=r"CIK0000093410\.json.*not JSON"):
+        fetcher.get_json(URL)

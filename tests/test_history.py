@@ -10,6 +10,7 @@ from filingstrawl.edgar import (
     NEEDED_FORMS,
     Filing,
     Filters,
+    InvalidFiltersError,
     UnsupportedFormError,
     parse_filings,
     submissions_url,
@@ -103,3 +104,8 @@ def test_an_empty_report_date_is_none() -> None:
 def test_a_form_outside_the_v01_list_is_refused() -> None:
     with pytest.raises(UnsupportedFormError, match="20-F"):
         filters(frozenset({"20-F"}), EVER)
+
+
+def test_a_date_range_that_ends_before_it_starts_is_refused() -> None:
+    with pytest.raises(InvalidFiltersError, match="2025-01-01 is after 2024-01-01"):
+        filters(NEEDED_FORMS, (date(2025, 1, 1), date(2024, 1, 1)))

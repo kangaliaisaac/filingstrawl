@@ -17,10 +17,12 @@ from datetime import date
 from pathlib import Path
 
 from filingstrawl.edgar import (
+    EXHIBIT_TAKEN,
     NEEDED_FORMS,
     Filing,
     Filters,
     document_url,
+    exhibits_taken,
     index_name,
     parse_index,
     submissions_url,
@@ -60,9 +62,7 @@ EX13_CANDIDATES = [
     32604,
     79879,
 ]
-EX13_FILTERS = Filters(
-    frozenset(), frozenset({"10-K"}), date(2010, 1, 1), date(2025, 12, 31)
-)
+EX13_FROM, EX13_TO = date(2010, 1, 1), date(2025, 12, 31)
 OUT = Path("tests/fixtures")
 KEPT_ROWS = 8
 
@@ -101,15 +101,16 @@ def record_index_pages(fetcher: Fetcher, corpus: list[Filing]) -> None:
     """One 8-K index with an EX-99, a 10-K index with an EX-13, one without."""
     found: dict[str, str] = {}
     for filing in corpus:
-        wanted = {"8-K": "EX-99", "10-K": "EX-13"}.get(filing.form)
-        if wanted is None:
+        if filing.form not in ("8-K", "10-K"):
             continue
         page = fetcher.get(document_url(filing, index_name(filing)))
-        has_exhibit = any(
-            r.kind.startswith(wanted)
-            for r in parse_index(page.decode("utf-8", "replace"))
+        rows = parse_index(page.decode("utf-8", "replace"))
+        taken = exhibits_taken(filing.form, rows)
+        role = (
+            f"{filing.form}-{EXHIBIT_TAKEN[filing.form]}"
+            if taken
+            else f"{filing.form}-plain"
         )
-        role = f"{filing.form}-{wanted}" if has_exhibit else f"{filing.form}-plain"
         if role not in found:
             found[role] = filing.accession
             (OUT / f"index_{role}.htm").write_bytes(page)
@@ -135,17 +136,12 @@ def filing_row(f: Filing) -> dict[str, object]:
 def record_ex13_fallback(fetcher: Fetcher) -> None:
     """The first 10-K of the candidate companies whose index page lists an EX-13."""
     for cik in EX13_CANDIDATES:
-        filters = Filters(
-            frozenset({cik}), EX13_FILTERS.forms, EX13_FILTERS.start, EX13_FILTERS.end
-        )
+        filters = Filters(frozenset({cik}), frozenset({"10-K"}), EX13_FROM, EX13_TO)
         tenks = list_filings(fetcher.get_json, cik, filters)
         print(cik, len(tenks), "10-Ks to check")
         for filing in tenks:
             page = fetcher.get(document_url(filing, index_name(filing)))
-            if any(
-                r.kind.startswith("EX-13")
-                for r in parse_index(page.decode("utf-8", "replace"))
-            ):
+            if exhibits_taken("10-K", parse_index(page.decode("utf-8", "replace"))):
                 (OUT / "index_10-K-EX-13.htm").write_bytes(page)
                 (OUT / "ex13_filing.json").write_text(
                     json.dumps(filing_row(filing), indent=1)

@@ -1,10 +1,12 @@
 """Fetching from EDGAR under the SEC's access rules; the network is passed in."""
 
 import gzip
+import http.client
 import json
 import time
 import urllib.error
 import urllib.request
+import zlib
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
@@ -36,11 +38,20 @@ class MissingUserAgentError(RuntimeError):
     """No contact in the User-Agent: the SEC asks every client to name itself."""
 
 
+# Not an HTTP status: the request never got an answer (no route, timeout, a cut or
+# garbled body). It is retried like a refusal.
+NETWORK_ERROR = 599
+
+
 class EdgarError(RuntimeError):
     """A request that failed for good, with the URL and the last status."""
 
-    def __init__(self, url: str, status: int) -> None:
-        super().__init__(f"{url} answered {status}")
+    def __init__(self, url: str, status: int, detail: str = "") -> None:
+        if status == NETWORK_ERROR:
+            message = f"{url} could not be reached"
+        else:
+            message = f"{url} answered {status}"
+        super().__init__(f"{message}: {detail}" if detail else message)
         self.url = url
         self.status = status
 
@@ -99,7 +110,10 @@ class Fetcher:
             self._clock.sleep(wait)
 
     def get_json(self, url: str) -> Mapping[str, Any]:
-        result: Mapping[str, Any] = json.loads(self.get(url))
+        try:
+            result: Mapping[str, Any] = json.loads(self.get(url))
+        except json.JSONDecodeError as error:
+            raise EdgarError(url, 200, "the body is not JSON") from error
         return result
 
     def _once(self, url: str) -> tuple[int, bytes]:
@@ -112,18 +126,23 @@ class Fetcher:
 
 
 def urllib_transport(url: str, headers: Mapping[str, str]) -> tuple[int, bytes]:
-    """The real network: HTTP errors come back as statuses, gzip is undone."""
+    """The real network: HTTP errors come back as statuses, gzip is undone.
+
+    Anything that stops an answer arriving (no route, a timeout, a cut connection,
+    a corrupt gzip body) becomes NETWORK_ERROR, so the fetcher retries it.
+    """
     request = urllib.request.Request(url, headers=dict(headers))
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            status, body, encoding = (
-                response.status,
-                response.read(),
-                response.headers.get("Content-Encoding"),
-            )
+            body = response.read()
+            if response.headers.get("Content-Encoding") == "gzip":
+                body = gzip.decompress(body)
+            return response.status, body
     except urllib.error.HTTPError as error:
+        error.close()
         return error.code, b""
-    return status, gzip.decompress(body) if encoding == "gzip" else body
+    except OSError, http.client.HTTPException, EOFError, zlib.error:
+        return NETWORK_ERROR, b""
 
 
 def list_filings(

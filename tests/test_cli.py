@@ -1,4 +1,5 @@
 import io
+import json
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ FETCH = ["fetch", "--cik", "93410", "--form", "10-K", "--from", "2019-01-01"]
 
 
 def transport() -> ScriptedTransport:
+    # The index body is a stand-in: any 10-K index page without an EX-13 will do.
     return ScriptedTransport(
         {
             SUBMISSIONS: [(200, fixture_bytes("submissions.json"))],
@@ -74,3 +76,51 @@ def test_a_failed_request_exits_with_the_url_and_status(
     argv = [*FETCH, "--to", "2019-12-31", "--cache-dir", str(tmp_path)]
     assert run(argv, AGENT, ScriptedTransport({}), FakeClock(), io.StringIO()) == 1
     assert "CIK0000093410.json answered 404" in capsys.readouterr().err
+
+
+def test_a_document_name_that_is_not_plain_stops_the_run_and_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    older = json.loads(fixture_bytes("submissions_older.json"))
+    older["primaryDocument"][older["form"].index("10-K")] = "../escape.htm"
+    wire = ScriptedTransport(
+        {
+            SUBMISSIONS: [(200, fixture_bytes("submissions.json"))],
+            OLDER: [(200, json.dumps(older).encode())],
+            FILING + "0000093410-19-000008-index.htm": [
+                (200, fixture_bytes("index_10-K-plain.htm"))
+            ],
+        }
+    )
+    status, _ = fetch(tmp_path, wire)
+    assert status == 1
+    assert "../escape.htm" in capsys.readouterr().err
+    assert not list(tmp_path.rglob("escape*"))
+
+
+def test_a_date_range_that_ends_before_it_starts_is_refused_before_any_request(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["fetch", "--cik", "93410", "--form", "10-K", "--from", "2025-01-01"]
+    argv += ["--to", "2024-01-01", "--cache-dir", str(tmp_path)]
+    wire = transport()
+    assert run(argv, AGENT, wire, FakeClock(), io.StringIO()) == 2
+    assert "is after" in capsys.readouterr().err
+    assert not wire.calls
+
+
+def test_a_cik_given_twice_is_fetched_once(tmp_path: Path) -> None:
+    argv = [
+        *FETCH,
+        "--cik",
+        "93410",
+        "--to",
+        "2019-12-31",
+        "--cache-dir",
+        str(tmp_path),
+    ]
+    wire = transport()
+    out = io.StringIO()
+    assert run(argv, AGENT, wire, FakeClock(), out) == 0
+    assert out.getvalue().count("0000093410-19-000008") == 1
+    assert [url for url, _ in wire.calls].count(SUBMISSIONS) == 1

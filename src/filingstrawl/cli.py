@@ -8,8 +8,8 @@ from datetime import date
 from pathlib import Path
 from typing import TextIO
 
-from filingstrawl.cache import DiskCache
-from filingstrawl.edgar import Filters, UnsupportedFormError
+from filingstrawl.cache import DiskCache, UnsafeNameError
+from filingstrawl.edgar import Filters, InvalidFiltersError
 from filingstrawl.fetch import (
     Clock,
     EdgarError,
@@ -51,14 +51,17 @@ def run(
         )
         fetcher = Fetcher(user_agent_from_env(environ), transport, clock)
         cache = DiskCache(args.cache_dir)
-        for cik in args.cik:
+        for cik in sorted(filters.ciks):
             for filing in list_filings(fetcher.get_json, cik, filters):
                 documents = fetch_documents(fetcher, cache, filing)
                 names = ", ".join(document.name for document in documents)
                 out.write(f"{filing.accession} {filing.form} {filing.filed}: {names}\n")
-    except (MissingUserAgentError, UnsupportedFormError, EdgarError) as error:
+    except (MissingUserAgentError, InvalidFiltersError) as error:
         sys.stderr.write(f"filingstrawl: {error}\n")
-        return 2 if not isinstance(error, EdgarError) else 1
+        return 2
+    except (EdgarError, UnsafeNameError) as error:
+        sys.stderr.write(f"filingstrawl: {error}\n")
+        return 1
     return 0
 
 

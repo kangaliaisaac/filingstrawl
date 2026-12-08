@@ -6,6 +6,7 @@ from fakes import fixture_bytes
 
 from filingstrawl.edgar import NEEDED_FORMS
 
+# Kept apart from scripts/record_fixtures.py so a wrong list there fails here.
 CIKS = {
     93410,
     1627223,
