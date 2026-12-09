@@ -57,13 +57,13 @@ def test_a_long_block_is_cut_at_sentence_ends() -> None:
     check_chunk_invariants(text, chunks, [Section(DOCUMENT, 0, len(text))])
 
 
-def test_a_long_table_is_cut_at_row_ends() -> None:
-    rows = [f"row{i} " + words(4, f"r{i}_") for i in range(100)]  # 500 words
+def test_a_long_table_is_cut_at_row_ends_even_when_a_row_holds_a_full_stop() -> None:
+    rows = [f"Item {i}. Total of Foo Inc. " + words(2, f"r{i}_") for i in range(100)]
     text = "\n".join(rows)
     chunks = chunks_of(text)
-    assert len(chunks) == 2
+    assert [len(c.text.split()) for c in chunks] == [344, 344, 112]  # 43+43+14 rows
     for chunk in chunks:
-        assert set(chunk.text.split("\n")) <= set(rows)  # whole rows only
+        assert set(chunk.text.split("\n")) <= set(rows)  # whole rows, never half
     check_chunk_invariants(text, chunks, [Section(DOCUMENT, 0, len(text))])
 
 

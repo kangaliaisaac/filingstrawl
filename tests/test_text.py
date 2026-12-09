@@ -1,4 +1,5 @@
 import pytest
+from fakes import FIXTURES
 
 from filingstrawl.text import EXTRACTOR_VERSION, decode, extract_text
 
@@ -75,6 +76,40 @@ def test_empty_blocks_leave_no_trace() -> None:
 def test_a_document_cut_off_mid_tag_still_gives_its_text() -> None:
     cut = "<div><p>complete</p><table><tr><td>cell one</td><td>cell tw"
     assert text(cut) == "complete\n\ncell one cell tw"
+
+
+def test_a_hidden_cell_that_is_never_closed_does_not_swallow_the_table_end() -> None:
+    html = '<table><tr><td style="display:none">x</table><p>one</p><p>two</p>'
+    assert text(html) == "one\n\ntwo"
+
+
+def test_a_hidden_element_does_not_hide_what_follows_its_parent() -> None:
+    assert text('<div><span style="display:none">x</div><p>one</p>') == "one"
+
+
+@pytest.mark.parametrize(
+    "cut",
+    [
+        "<p>a</p><p>b<td cla",
+        '<p>a</p><p>b</p><a href="http://exa',
+        "<p>a</p><p>b <!-- cut",
+        "<p>a</p><p>b</p><scr",
+    ],
+)
+def test_a_document_cut_off_inside_a_tag_leaves_no_tag_text(cut: str) -> None:
+    assert text(cut) == "a\n\nb"
+
+
+def test_a_real_document_cut_off_inside_a_tag_still_gives_clean_text() -> None:
+    raw = (FIXTURES / "docs" / "0000093410-25-000130_cvx-20250728.htm").read_bytes()
+    inside = raw.rfind(b"<", 0, len(raw) // 2)  # a tag opening, cut right after it
+    cut = extract_text(raw[: inside + 6], "a.htm")
+    assert cut and "<" not in cut and ">" not in cut
+
+
+def test_loose_html_with_many_unclosed_tags_is_parsed_in_linear_time() -> None:
+    html = "<font>" * 20000 + "<p>text</p>" * 2000
+    assert text(html).count("text") == 2000
 
 
 def test_the_same_bytes_always_give_the_same_text() -> None:

@@ -56,14 +56,15 @@ class _Visible(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.blocks: list[str] = []
-        self._open: list[tuple[str, bool]] = []  # (tag, hidden)
+        # Open tags with whether each is hidden, itself or through an ancestor.
+        self._open: list[tuple[str, bool]] = []
         self._text: list[str] = []
         self._table = 0  # depth; text of a nested table joins the outer cell
         self._cells: list[str] = []
         self._rows: list[str] = []
 
     def _hidden(self) -> bool:
-        return any(hidden for _, hidden in self._open)
+        return bool(self._open) and self._open[-1][1]
 
     def _flush_text(self) -> None:
         text = _collapse("".join(self._text))
@@ -110,8 +111,9 @@ class _Visible(HTMLParser):
                 self._text.append(" ")
             return
         style = (dict(attrs).get("style") or "").replace(" ", "").lower()
-        self._open.append((tag, tag in HIDDEN_TAGS or "display:none" in style))
-        if self._hidden():
+        hidden = self._hidden() or tag in HIDDEN_TAGS or "display:none" in style
+        self._open.append((tag, hidden))
+        if hidden:
             return
         if tag == "table":
             if not self._table:
@@ -124,6 +126,9 @@ class _Visible(HTMLParser):
         was_hidden = self._hidden()
         for position in range(len(self._open) - 1, -1, -1):
             if self._open[position][0] == tag:
+                # Hidden is a property of the element being closed, not of whatever
+                # unclosed element happened to be open inside it.
+                was_hidden = self._open[position][1]
                 del self._open[position:]
                 break
         if was_hidden:

@@ -11,11 +11,15 @@ from filingstrawl.text import Block, split_blocks
 ITEM_FORMS = frozenset({"10-K", "10-K/A", "10-Q", "10-Q/A", "8-K", "8-K/A"})
 DOCUMENT = "document"
 MAX_HEADING_WORDS = 25
-# A table of contents is a run of this many heading-like blocks with next to no text
-# between them; real headings are separated by the text of their section.
-MIN_CONTENTS_RUN = 5
+# A table of contents is a run of heading-like blocks with next to no text between
+# them, whose items the body then repeats as headings. Short real items that follow
+# each other (Items 10 to 14 of a 10-K just point to the proxy statement) look the
+# same but are not repeated later, so they stay headings.
+MIN_CONTENTS_RUN = 3
 MAX_WORDS_BETWEEN = 40
-HEADING = re.compile(r"item\s+(?:\d\.\d{2}|\d{1,2}[a-c]?)(?![0-9a-z])", re.IGNORECASE)
+HEADING = re.compile(
+    r"item\s+(?P<number>\d\.\d{2}|\d{1,2}[a-c]?)(?![0-9a-z])", re.IGNORECASE
+)
 CONTINUED = re.compile(r"\(\s*continued\s*\)\s*$", re.IGNORECASE)
 
 
@@ -28,23 +32,45 @@ class Section:
     end: int
 
 
+def _item(block: Block) -> str:
+    """The item number of a heading block, such as `1a` or `4.02`."""
+    found = HEADING.match(block.text)
+    return found.group("number").lower() if found else ""
+
+
+def _runs(blocks: list[Block], candidates: list[int]) -> list[list[int]]:
+    """Candidates that follow each other closely, cut where an item repeats."""
+    runs: list[list[int]] = []
+    items: set[str] = set()
+    for index in candidates:
+        item = _item(blocks[index])
+        gap = sum(b.words for b in blocks[runs[-1][-1] + 1 : index]) if runs else None
+        if gap is not None and gap < MAX_WORDS_BETWEEN and item not in items:
+            runs[-1].append(index)
+            items.add(item)
+        else:
+            runs.append([index])
+            items = {item}
+    return runs
+
+
 def _heading_blocks(blocks: list[Block]) -> list[int]:
-    """Indexes of the blocks that look like a heading, table of contents excluded."""
+    """Indexes of the blocks that are headings: no page headers, no contents list."""
     candidates = [
         i
         for i, block in enumerate(blocks)
-        if HEADING.match(block.text) and block.words <= MAX_HEADING_WORDS
+        if HEADING.match(block.text)
+        and block.words <= MAX_HEADING_WORDS
+        and not CONTINUED.search(block.text)
     ]
-    runs: list[list[int]] = []
-    for index in candidates:
-        between = (
-            sum(b.words for b in blocks[runs[-1][-1] + 1 : index]) if runs else None
-        )
-        if between is not None and between < MAX_WORDS_BETWEEN:
-            runs[-1].append(index)
-        else:
-            runs.append([index])
-    return [i for run in runs if len(run) < MIN_CONTENTS_RUN for i in run]
+    runs = _runs(blocks, candidates)
+    headings = []
+    for position, run in enumerate(runs):
+        later = {_item(blocks[i]) for after in runs[position + 1 :] for i in after}
+        repeated = sum(_item(blocks[i]) in later for i in run)
+        if len(run) < MIN_CONTENTS_RUN or 2 * repeated < len(run):
+            headings += run
+    return headings
 
 
 def find_sections(text: str, form: str, *, is_primary: bool) -> list[Section]:
@@ -56,9 +82,9 @@ def find_sections(text: str, form: str, *, is_primary: bool) -> list[Section]:
     if not text:
         return []
     blocks = split_blocks(text)
-    headings = _heading_blocks(blocks) if form in ITEM_FORMS and is_primary else []
-    # A page header such as "Item 1. BUSINESS (Continued)" continues its section.
-    starts = [i for i in headings if not CONTINUED.search(blocks[i].text)]
+    # A page header such as "Item 1. BUSINESS (Continued)" is not a heading: it
+    # continues the section it repeats.
+    starts = _heading_blocks(blocks) if form in ITEM_FORMS and is_primary else []
     if not starts:
         return [Section(DOCUMENT, 0, len(text))]
     cuts = [blocks[i].start for i in starts] + [len(text)]

@@ -25,9 +25,14 @@ def load(name: str) -> tuple[str, str]:
     return text, FORMS[name]
 
 
-@pytest.mark.parametrize("name", list(FORMS))
+ANNUAL = "0000007084-24-000009_adm-20231231.cut300k.htm"
+AMENDED = "0000007084-24-000051_adm-20231231.cut300k.htm"
+ANNUAL_FORMS = {ANNUAL: "10-K", AMENDED: "10-K/A"}
+
+
+@pytest.mark.parametrize("name", [*FORMS, *ANNUAL_FORMS])
 def test_the_text_is_what_a_reader_sees(name: str) -> None:
-    text, _ = load(name)
+    text = extract_text((DOCS / name).read_bytes(), name)
     for leftover in ("us-gaap", "dei:", "ix:", "<", ">", "\xa0", "\n\n\n", "  "):
         assert leftover not in text
     assert text == text.strip()
@@ -99,11 +104,6 @@ def test_an_index_of_the_real_documents_finds_their_words(tmp_path: Path) -> Non
     assert len(index.chunks) == expected
     assert "reliance" in index.inverted.postings  # Item 4.02, Non-Reliance
     assert sum(index.inverted.lengths) > 2500
-
-
-ANNUAL = "0000007084-24-000009_adm-20231231.cut300k.htm"
-AMENDED = "0000007084-24-000051_adm-20231231.cut300k.htm"
-ANNUAL_FORMS = {ANNUAL: "10-K", AMENDED: "10-K/A"}
 
 
 def annual(name: str) -> tuple[str, list[Section]]:

@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from filingstrawl.sections import Section
 from filingstrawl.text import Block, split_blocks
 
+# Bump it when the way text is cut changes, and when sections.py's heading rules
+# change: a stale chunk would otherwise be reused from the previous build.
 CHUNKER_VERSION = "1"
 MAX_WORDS = 350  # whitespace-separated words per chunk
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -57,9 +59,11 @@ def _words(text: str) -> Iterator[tuple[int, int]]:
 
 
 # From the coarsest unit to the finest: a piece too long for one is cut by the next.
+# Lines come first because only a table has them, one row each, and a row can hold
+# a full stop ("Inc. 120") that is not the end of a sentence.
 SPLITTERS: tuple[Callable[[str], Iterator[tuple[int, int]]], ...] = (
-    _sentences,
     _lines,
+    _sentences,
     _words,
 )
 
