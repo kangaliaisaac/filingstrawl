@@ -10,7 +10,7 @@ A Python library that answers questions about public company filings and shows w
   - [References](#references)
   - [Licence](#licence)
 
-**Status: building.** The intent, the spec, the plan and a labelled question set exist. Ingestion from EDGAR works (`filingstrawl fetch`); the index, ranking and the rest are not built yet.
+**Status: building.** The intent, the spec, the plan and a labelled question set exist. Ingestion from EDGAR (`filingstrawl fetch`) and the index (`filingstrawl index`) work; ranking and the rest are not built yet.
 
 ## What it is
 
@@ -25,6 +25,12 @@ Fetching works today. Set a User-Agent that names you and a contact address (the
 ```bash
 export FILINGSTRAWL_USER_AGENT="Jane Doe jane@example.com"
 uv run filingstrawl fetch --cik 7084 --form 10-K --form 10-K/A --from 2024-01-01 --to 2025-12-31
+```
+
+Then build the index from what was fetched. It needs no network; with `VOYAGE_API_KEY` set it also computes embeddings (the text of the filings is sent to Voyage), otherwise the index has no vectors and search will use keywords only:
+
+```bash
+uv run filingstrawl index
 ```
 
 Search is not usable yet. The target, to be replaced by an example that a test runs:

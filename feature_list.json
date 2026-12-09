@@ -45,7 +45,7 @@
     "title": "Canonical text",
     "spec": "3 Canonical text",
     "acceptance": "the same bytes always give the same text; visible text only, one line per table row, whitespace normalised; `extractor_version` names the rule",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f07",
@@ -53,7 +53,7 @@
     "title": "Sections",
     "spec": "3 Sections",
     "acceptance": "item headings are recognised and the table of contents is not; S-1 and DEF 14A text is in `document`",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f08",
@@ -61,7 +61,7 @@
     "title": "Chunker",
     "spec": "3 Chunks",
     "acceptance": "chunks never cross a section, never overlap, stay within 350 words, and each text is exactly `canonical[start:end]`; long blocks split at sentence ends, then lines, then words",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f09",
@@ -69,7 +69,7 @@
     "title": "Inverted index and chunk lengths",
     "spec": "4",
     "acceptance": "term counts and chunk lengths are exact and match a brute-force count on a sample",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f10",
@@ -77,14 +77,14 @@
     "title": "Index directory, manifest and atomic switch",
     "spec": "4",
     "acceptance": "a build writes a new directory and swaps `CURRENT`; a failed build leaves the old index; only the new and the previous build are kept; an unchanged document is skipped; a change to the extractor, chunker or embedding version rebuilds; the manifest records per document whether it has vectors; vectors are keyed by fingerprint and the full embedding identity (model, dimension, data type, input type, embedding version), so a rebuild never embeds the same text twice under one version; the index lives in `.filingstrawl/index/`; a build without an `Embedder` keeps the vectors of unchanged documents, and a build with one fills in missing ones (the Voyage adapter with a key, a recorded one in the eval); the `Embedder` port and a fake embedder exist here; the token ceiling (default 15,000,000; any positive number can be set, and it cannot be switched off) stops a build before the first paid call; `filingstrawl index` runs it",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f11",
     "card": "05",
     "title": "Voyage embedder adapter",
     "spec": "5 Ranking, 4",
-    "acceptance": "the adapter reads `VOYAGE_API_KEY`, asks for `voyage-4` with 512-dimension 8-bit vectors and sets the input type (query for questions, document for chunks), which is part of the embedding identity, parses a recorded response in tests, and a failed call raises with the error; it is the only module that imports the Voyage client",
+    "acceptance": "the adapter reads `VOYAGE_API_KEY`, asks for `voyage-4` with 512-dimension 8-bit vectors and sets the input type (query for questions, document for chunks), which is part of the embedding identity, parses a recorded response in tests, and a failed call raises with the error; it is the only module that talks to Voyage",
     "passes": false
   },
   {

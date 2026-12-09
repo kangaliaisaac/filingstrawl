@@ -4,6 +4,13 @@ Run once from the repo root, with FILINGSTRAWL_USER_AGENT set to your name and a
 contact address:  uv run python scripts/record_fixtures.py
 If no company in the corpus filed a 10-K with an EX-13, add the argument `ex13` to
 record one from another company (spec section 10 allows a recorded real response).
+The argument `voyage` records one real Voyage embeddings answer (needs VOYAGE_API_KEY;
+the key is sent to Voyage and stored nowhere).
+The argument `documents` records the real documents the text, section and chunk tests
+read, into tests/fixtures/docs/. A large annual report starts with a hidden XBRL header
+of about 400 KB that no reader sees; for those the header is dropped and the next
+300 KB kept (named `<name>.cut300k.htm`), so the table of contents and the start of
+Item 1 are in the fixture. The rest of the file is as EDGAR sent it.
 
 It writes tests/fixtures/: a trimmed submissions response and one older-history file,
 the corpus listing for the spec's 11 companies, and filing index pages. The recordings
@@ -13,10 +20,12 @@ hold only public EDGAR data; the User-Agent is sent to the SEC and stored nowher
 import json
 import os
 import sys
+import time
 from datetime import date
 from pathlib import Path
 
 from filingstrawl.edgar import (
+    ARCHIVE_URL,
     EXHIBIT_TAKEN,
     NEEDED_FORMS,
     Filing,
@@ -34,6 +43,7 @@ from filingstrawl.fetch import (
     urllib_transport,
     user_agent_from_env,
 )
+from filingstrawl.voyage import VoyageEmbedder, urllib_post
 
 CIKS = [
     93410,
@@ -65,6 +75,15 @@ EX13_CANDIDATES = [
 EX13_FROM, EX13_TO = date(2010, 1, 1), date(2025, 12, 31)
 OUT = Path("tests/fixtures")
 KEPT_ROWS = 8
+# (cik, accession, document, bytes kept after the hidden header, or None for all).
+# A cut document may end mid-tag or mid-text; the parser has to cope with that.
+DOCUMENTS = [
+    (7084, "0000007084-24-000034", "adm-20241104.htm", None),  # 8-K, Item 4.02
+    (7084, "0001193125-24-054362", "d33594dnt10k.htm", None),  # NT 10-K
+    (93410, "0000093410-25-000130", "cvx-20250728.htm", None),  # 8-K/A, Item 5.02
+    (7084, "0000007084-24-000009", "adm-20231231.htm", 300_000),  # 10-K
+    (7084, "0000007084-24-000051", "adm-20231231.htm", 300_000),  # 10-K/A
+]
 
 
 def trimmed(block: dict[str, list[str]]) -> dict[str, list[str]]:
@@ -154,9 +173,54 @@ def record_ex13_fallback(fetcher: Fetcher) -> None:
     print("no EX-13 found among", EX13_CANDIDATES)
 
 
+def cut(data: bytes, kept: int | None) -> bytes:
+    """All of it, or without the hidden XBRL header the first `kept` bytes after it."""
+    if kept is None:
+        return data
+    start = data.find(b"<ix:header>")
+    end = data.find(b"</ix:header>") + len(b"</ix:header>")
+    if start < 0 or end < len(b"</ix:header>"):
+        return data[:kept]
+    return data[:start] + data[end:][:kept]
+
+
+def record_documents(fetcher: Fetcher) -> None:
+    folder = OUT / "docs"
+    folder.mkdir(parents=True, exist_ok=True)
+    for cik, accession, name, kept in DOCUMENTS:
+        url = f"{ARCHIVE_URL}{cik}/{accession.replace('-', '')}/{name}"
+        data = fetcher.get(url)
+        stem, suffix = name.rsplit(".", 1)
+        target = f"{accession}_{stem}" + (f".cut{kept // 1000}k" if kept else "")
+        kept_data = cut(data, kept)
+        (folder / f"{target}.{suffix}").write_bytes(kept_data)
+        print("recorded", target, len(kept_data), "of", len(data), "bytes")
+
+
+def record_voyage() -> None:
+    """One real answer of the Voyage embeddings API, for three short texts."""
+    key = os.environ.get("VOYAGE_API_KEY", "")
+    voyage = VoyageEmbedder(key, urllib_post, time.sleep)
+    texts = [
+        "Net sales increased 4%.",
+        "Item 1A. Risk Factors",
+        "We restated our results.",
+    ]
+    body = voyage.request(texts, "document")
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "voyage_response.json").write_bytes(body)
+    print("recorded", len(body), "bytes for", len(texts), "texts")
+
+
 def main() -> None:
+    if sys.argv[1:] == ["voyage"]:
+        record_voyage()
+        return
     fetcher = Fetcher(user_agent_from_env(os.environ), urllib_transport, SystemClock())
     OUT.mkdir(parents=True, exist_ok=True)
+    if sys.argv[1:] == ["documents"]:
+        record_documents(fetcher)
+        return
     if sys.argv[1:] == ["ex13"]:
         record_ex13_fallback(fetcher)
         return

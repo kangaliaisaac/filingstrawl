@@ -72,21 +72,21 @@ Each CIK, and each filing named in the last column, is confirmed against EDGAR m
 | `S-1`, `S-1/A` | primary document (the prospectus); an amendment that only adds exhibits adds little text |
 | `DEF 14A` | primary document (the proxy statement) |
 
-Other exhibits (contracts, certifications, consents, data files) are left for later. A filing whose documents cannot be fetched (a missing page, or a document name that is not a plain file name) is reported and skipped, as is a company whose history cannot be listed, and the run goes on; the command exits non-zero if anything was skipped. Documents already fetched are not fetched again on a re-run.
+Other exhibits (contracts, certifications, consents, data files) are left for later. A filing whose documents cannot be fetched (a missing page, or a document name that is not a plain file name) is reported and skipped, as is a company whose history cannot be listed, and the run goes on; the command exits non-zero if anything was skipped. Documents already fetched are not fetched again on a re-run. `fetch` records each filing it fetched, and the names of the documents taken for it, in `filings.json` next to the cache, so that indexing needs no network.
 
 In v0.1, raw documents are cached on the local disk by accession number and document name, never fetched twice (the index page that lists an `8-K`'s or `10-K`'s exhibits included) and not committed. Names that come from the network are checked before they are used as file names. This suits a corpus of 11 companies and is not the long-term design: a larger corpus would need compression, a size limit or object storage. The cache is passed in (see the top of this file), so it can be replaced without changing the rest.
 
 ## 3. Text and chunks
 
-**Canonical text.** Each document becomes one plain-text string: visible text only, a blank line between blocks, one line per table row, whitespace normalised. The same bytes always give the same text. Every character span refers to this string, and `extractor_version` names the rule that made it.
+**Canonical text.** Each document becomes one plain-text string: visible text only (hidden content, scripts, styles and the page head are left out), a blank line between blocks, one line per table row, whitespace normalised (the non-breaking space included). A table is one block; a table inside a table cell joins that cell. A plain-text document is split into blocks at blank lines. The text is decoded as UTF-8, or Windows-1252 when that fails. The same bytes always give the same text, and a document cut off mid-tag still gives its text. Every character span refers to this string, and `extractor_version` names the rule that made it.
 
-**Sections.** A section is a run of text under a recognised item heading (`Item 1A. Risk Factors`, `Item 4.02`). The table of contents is not a heading. Text with no recognised heading belongs to the section `document`. `S-1` and `DEF 14A` have no item headings, so in v0.1 all their text is in `document`.
+**Sections.** A section is a run of text under a recognised item heading (`Item 1A. Risk Factors`, `Item 4.02`). A heading is a block of at most 25 words that starts with an item number. Item headings are recognised only in the primary document of a `10-K`, `10-Q` or `8-K` and their amendments; an exhibit and every other form (`S-1`, `DEF 14A` and the late-filing notices, whose "Item" lines are proposals or parts of a form) are all `document`. The table of contents is not a heading: a run of three or more heading blocks in a row with fewer than 40 words of text between them, cut where an item number repeats, is a table of contents when at least half of its items come back as headings later in the document, and a run of three or more headings with nothing but page references (`3`, `iv`, `F-3`) or part names (`PART II`) between them is a table of contents, or a cross-reference index at the end, whatever follows it. Headings with nothing between them count only when the first ends in a page reference (`Item 1A. Risk Factors 12`): several 8-K items answered by one paragraph, or Items 12 to 14 of a 10-K under one pointer to the proxy statement, stay headings, and so do real items answered `None.`. Short real items that follow each other, such as Items 10 to 14 of a 10-K that point to the proxy statement, are not repeated later and stay headings. A heading that ends in `(Continued)`, a page header, continues the section it repeats. Text before the first heading, and text with no recognised heading, belongs to the section `document`. The section's name is its heading's text.
 
-**Chunks.** Whole blocks are packed up to 350 words. A chunk never crosses a section, chunks do not overlap, and a block longer than the limit is split at sentence ends; a piece still too long is split at line ends, then between words. A table is one block, one line per row.
+**Chunks.** Whole blocks are packed up to 350 words (separated by whitespace). A chunk never crosses a section, chunks do not overlap, and a block longer than the limit is split at line ends (the rows of a table); a piece still too long is split at sentence ends, then between words. A table is one block, one line per row. A chunk spans from its first block to its last, blank lines between them included.
 
 | `Chunk` field | Meaning |
 | --- | --- |
-| `id` | accession, document name, start and end |
+| `id` | `<accession>/<document>@<start>-<end>` |
 | `accession`, `document` | where it is from |
 | `section` | the item heading, or `document` |
 | `start`, `end` | span in the canonical text |
@@ -103,13 +103,14 @@ An index build has a token ceiling for embedding: a build that would pass it sto
 
 Besides the manifest, the directory holds:
 
-- **Filings:** the details of each filing (§2).
-- **Chunks:** the passages of text (§3).
-- **Inverted index:** a lookup from each word to the chunks that contain it and how often, like the index at the back of a book. It also records each chunk's length in words, which BM25 needs.
-- **Vectors:** one list of numbers per chunk from the embedding model. Texts with similar meaning get similar numbers.
+- **Filings** (`filings.json`): the details of each filing (§2).
+- **Text** (`text/<accession>/<document>.txt`): the canonical text of each document, which every chunk's span refers to.
+- **Chunks** (`chunks.jsonl`): the passages of text (§3), each as its id, section, span and fingerprint; the text is read from the canonical text.
+- **Inverted index** (`postings.json`, `lengths.json`): a lookup from each word to the chunks that contain it and how often, like the index at the back of a book. It also records each chunk's length in words, which BM25 needs. A word is a lowercased run of letters and digits.
+- **Vectors** (`vectors.bin`, `vectors.json`): one list of numbers per distinct chunk text from the embedding model, as signed bytes, with the fingerprints and the embedding identity. Texts with similar meaning get similar numbers.
 - **Groups:** the near-duplicate groups of §6, each with its members.
 
-A build never edits the live index. It writes a complete new directory beside it and then atomically replaces a small `CURRENT` file that names the live one, so a reader sees either the old index or the new one, and a build that fails leaves the old one in place. After a switch only the new and the previous build are kept.
+A build never edits the live index. It writes a complete new directory beside it (`build-000001`, `build-000002`, ...) and then atomically replaces a small `CURRENT` file that names the live one, so a reader sees either the old index or the new one, and a build that fails leaves the old one in place. After a switch only the new and the previous build are kept; the directory is named `build-` and six digits, and nothing else in the folder is touched. A build that cannot read the previous one starts again, keeping its vectors. Vectors paid for by a build that then fails are kept in `pending-vectors.bin` and `pending-vectors.jsonl` beside the builds, and the next build uses them; each line records where its bytes start, so a crash between the two writes cannot shift a later vector onto the wrong text; they are cleared once a build with an embedder succeeds. One build runs at a time in an index folder: a second stops with a message, and the lock is freed by the operating system if a build dies.
 
 When searching, v0.1 reads the whole index into memory. That is workable because the corpus is small: tens of thousands of chunks.
 
@@ -126,7 +127,7 @@ list_filings(filters: Filters) -> list[Filing]
 Two rankers sit behind one `Ranker` protocol:
 
 - **BM25** over the inverted index: the baseline. Its inverse document frequency is `ln(1 + (N - n + 0.5) / (n + 0.5))`, which is never negative, so a chunk that matches a query term always scores above 0. It uses `k1 = 1.2` and `b = 0.75`, and a word is a lowercased run of letters and digits.
-- **Embeddings:** cosine similarity over chunk vectors, from an `Embedder` port. v0.1 uses the `voyage-4` API with 512-dimension 8-bit vectors. The key is read from `VOYAGE_API_KEY` and is never stored in the repo. Search uses BM25 only when there is no embedder (no key and no recorded query vectors) or when any chunk in the index lacks a vector. The eval passes an `Embedder` that serves the committed query vectors (§8), so it runs both rankers without a key. Its vectors for the snapshot's chunks and for the questions are both committed (§8). Filing text and queries are sent to the provider.
+- **Embeddings:** cosine similarity over chunk vectors, from an `Embedder` port. v0.1 uses the `voyage-4` API (called over plain HTTPS, with no client library) with 512-dimension 8-bit vectors, and sets the API's `input_type` to `document` for chunks and `query` for questions; it is part of the embedding identity. The key is read from `VOYAGE_API_KEY` and is never stored in the repo. Search uses BM25 only when there is no embedder (no key and no recorded query vectors) or when any chunk in the index lacks a vector. The eval passes an `Embedder` that serves the committed query vectors (§8), so it runs both rankers without a key. Its vectors for the snapshot's chunks and for the questions are both committed (§8). Filing text and queries are sent to the provider.
 
 Their two ranked lists are joined by reciprocal rank fusion. Filters apply before ranking. BM25 ranks every chunk that passes the filters and has a score above 0; a BM25 non-match gets no rank from it, and the fusion adds nothing for that ranker. The embedding ranker ranks every chunk that passes the filters. Neither has any other cut-off. The fusion (constant 60) joins the two lists, the fused list is collapsed into groups (§6) and the first k groups are returned. Top-k uses a heap over the groups, keyed by the fused score of the group's best member, and ties break by that member's chunk id, so a query over one index always returns the same list. Embeddings stay in only if they improve the `dev` scores.
 
@@ -178,8 +179,14 @@ src/filingstrawl/
   edgar.py      filings, filters and which documents to take
   fetch.py      the fetcher: User-Agent, rate limit, retries
   cache.py      the document cache
-  text.py       canonical text and sections
-  chunk.py
+  text.py       canonical text
+  sections.py   item headings
+  chunk.py      chunks and fingerprints
+  inverted.py   words, postings, chunk lengths
+  embed.py      the Embedder port, the token ceiling
+  voyage.py     the Voyage adapter
+  vectors.py    vectors by text fingerprint
+  atomic.py     replacing a file in one step
   index.py      build and load
   rank.py       BM25, embeddings, fusion
   dedup.py

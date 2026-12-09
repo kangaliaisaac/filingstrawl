@@ -1,8 +1,15 @@
 from pathlib import Path
 
 import pytest
+from fakes import recorded_filing
 
-from filingstrawl.cache import DiskCache, UnsafeNameError
+from filingstrawl.cache import (
+    CorruptFilingLogError,
+    DiskCache,
+    FilingLog,
+    FilingRecord,
+    UnsafeNameError,
+)
 
 ACCESSION = "0000093410-25-000130"
 
@@ -77,3 +84,31 @@ def test_a_cached_document_is_readable_by_others(tmp_path: Path) -> None:
     DiskCache(tmp_path).put(ACCESSION, "a.htm", b"text")
     stored = tmp_path / "documents" / ACCESSION / "a.htm"
     assert stored.stat().st_mode & 0o777 == 0o644
+
+
+def test_the_fetched_filings_are_listed_in_order_and_a_filing_is_recorded_once(
+    tmp_path: Path,
+) -> None:
+    log = FilingLog(tmp_path)
+    assert log.records() == []
+    annual = recorded_filing("0000007084-24-000009")
+    amended = recorded_filing("0000007084-24-000051")
+
+    log.record(amended, ["adm-20231231.htm"])
+    log.record(annual, ["adm-20231231.htm", "ex13.htm"])
+    log.record(annual, ["adm-20231231.htm"])  # fetched again: replaces its record
+
+    assert log.records() == [
+        FilingRecord(annual, ("adm-20231231.htm",)),
+        FilingRecord(amended, ("adm-20231231.htm",)),
+    ]
+    assert not list(tmp_path.glob("*.part"))
+
+
+@pytest.mark.parametrize("content", ["not json", "{}", '[{"cik": 1}]', "[1]"])
+def test_a_filing_log_that_cannot_be_read_says_how_to_rebuild_it(
+    tmp_path: Path, content: str
+) -> None:
+    (tmp_path / "filings.json").write_text(content)
+    with pytest.raises(CorruptFilingLogError, match="delete it and run fetch"):
+        FilingLog(tmp_path).records()

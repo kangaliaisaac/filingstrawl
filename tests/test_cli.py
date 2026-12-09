@@ -1,10 +1,13 @@
+import fcntl
 import io
 import json
+import os
 from pathlib import Path
 
 import pytest
 from fakes import FakeClock, ScriptedTransport, fixture_bytes
 
+from filingstrawl.cache import FilingLog
 from filingstrawl.cli import run
 
 AGENT = {"FILINGSTRAWL_USER_AGENT": "Test Reader reader@example.com"}
@@ -264,3 +267,106 @@ def test_a_company_with_no_matching_filings_says_so_and_exits_zero(
         in capsys.readouterr().err
     )
     assert out.getvalue() == ""
+
+
+def test_fetch_records_each_filing_it_fetched(tmp_path: Path) -> None:
+    status, _ = fetch(tmp_path, transport())
+
+    assert status == 0
+    (record,) = FilingLog(tmp_path).records()
+    assert record.filing.accession == "0000093410-19-000008"
+    assert record.documents == ("cvx12312018-10kdoc.htm",)
+
+
+def test_a_filing_that_is_skipped_is_not_recorded(tmp_path: Path) -> None:
+    status, _, _ = both(tmp_path, QUARTERLY_PAGE)  # the 10-K's pages answer 404
+
+    assert status == 1
+    assert [r.filing.form for r in FilingLog(tmp_path).records()] == ["10-Q"]
+
+
+def run_index(tmp_path: Path, *extra: str) -> tuple[int, str]:
+    out = io.StringIO()
+    argv = ["index", "--cache-dir", str(tmp_path), *extra]
+    return run(argv, {}, ScriptedTransport({}), FakeClock(), out), out.getvalue()
+
+
+def test_index_builds_from_what_was_fetched_without_the_network(tmp_path: Path) -> None:
+    fetch(tmp_path, transport())
+
+    status, out = run_index(tmp_path)
+    assert status == 0
+    assert out.startswith("indexed 1 documents (0 reused), ")
+    assert (tmp_path / "index" / "CURRENT").read_text() == "build-000001"
+
+    status, out = run_index(tmp_path)
+    assert out.startswith("indexed 1 documents (1 reused), ")
+
+
+def test_index_with_nothing_fetched_says_so_and_changes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status, out = run_index(tmp_path)
+
+    assert (status, out) == (1, "")
+    assert "run fetch first" in capsys.readouterr().err
+    assert not (tmp_path / "index").exists()
+
+
+def test_a_corrupt_filing_log_stops_fetch_and_index_with_a_message(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "filings.json").write_text("garbage")
+
+    assert fetch(tmp_path, transport())[0] == 1
+    assert run_index(tmp_path)[0] == 1
+
+    err = capsys.readouterr().err
+    assert err.count("delete it and run fetch") == 2
+
+
+def test_the_token_ceiling_must_be_a_positive_number(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        run_index(tmp_path, "--max-tokens", "0")
+
+
+def test_index_says_when_a_fetched_document_is_gone_from_the_cache(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fetch(tmp_path, transport())
+    for stored in (tmp_path / "documents").rglob("*.htm"):
+        stored.unlink()
+
+    status, _ = run_index(tmp_path)
+
+    assert status == 1
+    assert "not in the document cache; fetch it again" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file permissions")
+def test_a_cache_folder_that_cannot_be_written_is_reported_not_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o500)
+    try:
+        status, _ = fetch(locked, transport())
+    finally:
+        locked.chmod(0o700)
+
+    assert status == 1
+    assert "Permission denied" in capsys.readouterr().err
+
+
+def test_an_index_that_is_being_built_elsewhere_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fetch(tmp_path, transport())
+    (tmp_path / "index").mkdir()
+    with (tmp_path / "index" / ".lock").open("a") as other:
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        status, _ = run_index(tmp_path)
+
+    assert status == 1
+    assert "another build is running" in capsys.readouterr().err

@@ -1,9 +1,13 @@
 """Where fetched documents are kept, so none is fetched twice."""
 
+import json
 import re
-import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
+
+from filingstrawl.atomic import write_atomically
+from filingstrawl.edgar import Filing, filing_from_json, filing_to_json
 
 # Names come from the network: only plain file names under one accession folder.
 SAFE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?i:htm|html|txt)")
@@ -26,11 +30,61 @@ def check_name(accession: str, name: str) -> None:
         raise UnsafeNameError(msg)
 
 
+class CorruptFilingLogError(RuntimeError):
+    """`filings.json` cannot be read; the documents are cached, so fetch rebuilds it."""
+
+
+@dataclass(frozen=True)
+class FilingRecord:
+    """A filing that was fetched and the names of the documents taken for it."""
+
+    filing: Filing
+    documents: tuple[str, ...]
+
+
+class FilingLog:
+    """The fetched filings, in `<root>/filings.json`, so indexing needs no network."""
+
+    def __init__(self, root: Path) -> None:
+        self._path = root / "filings.json"
+
+    def records(self) -> list[FilingRecord]:
+        if not self._path.is_file():
+            return []
+        try:
+            items = json.loads(self._path.read_text())
+            if not isinstance(items, list):
+                msg = "not a list of filings"
+                raise TypeError(msg)  # reported below, with the file's name
+            return [
+                FilingRecord(filing_from_json(item), tuple(item["documents"]))
+                for item in items
+            ]
+        except (ValueError, KeyError, TypeError) as error:
+            msg = f"{self._path} cannot be read ({error!r}); delete it and run fetch"
+            raise CorruptFilingLogError(msg) from error
+
+    def record(self, filing: Filing, documents: list[str]) -> None:
+        """Add or replace a filing's record; the file is replaced in one step."""
+        kept = [r for r in self.records() if r.filing.accession != filing.accession]
+        kept.append(FilingRecord(filing, tuple(documents)))
+        kept.sort(key=lambda r: (r.filing.cik, r.filing.filed, r.filing.accession))
+        text = json.dumps(
+            [
+                {**filing_to_json(r.filing), "documents": list(r.documents)}
+                for r in kept
+            ],
+            indent=1,
+        )
+        write_atomically(self._path, text.encode())
+
+
 class DiskCache:
     """Documents under `<root>/documents/<accession>/<name>`; never committed."""
 
     def __init__(self, root: Path) -> None:
         self._root = root / "documents"
+        self.log = FilingLog(root)
 
     def get(self, accession: str, name: str) -> bytes | None:
         check_name(accession, name)
@@ -40,18 +94,4 @@ class DiskCache:
     def put(self, accession: str, name: str, data: bytes) -> None:
         check_name(accession, name)
         path = self._root / accession / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # A unique temporary name, so a link or a second run cannot interfere.
-        handle = tempfile.NamedTemporaryFile(  # noqa: SIM115 - closed below
-            dir=path.parent, suffix=".part", delete=False
-        )
-        partial = Path(handle.name)
-        try:
-            with handle:
-                handle.write(data)
-            # Deliberately not the umask: these are public filings, meant to be
-            # readable, and the temporary file's private mode must not carry over.
-            partial.chmod(0o644)
-            partial.replace(path)
-        finally:
-            partial.unlink(missing_ok=True)
+        write_atomically(path, data)
