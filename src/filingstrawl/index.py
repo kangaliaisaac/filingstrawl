@@ -11,7 +11,7 @@ import json
 import re
 import shutil
 import tempfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -210,11 +210,16 @@ def _document(
     old = kept.get((filing.accession, name))
     if old and old.sha256 == digest:
         return _Document(record, name, digest, old.text, old.chunks), True
-    text = extract_text(data, name)
+    return _extracted(record, name, extract_text(data, name), digest), False
+
+
+def _extracted(record: FilingRecord, name: str, text: str, digest: str) -> _Document:
+    """A document's sections and chunks, from its canonical text."""
+    filing = record.filing
     primary = name == filing.primary_document
     sections = find_sections(text, filing.form, is_primary=primary)
     chunks = chunk_document(filing.accession, name, text, sections)
-    return _Document(record, name, digest, text, chunks), False
+    return _Document(record, name, digest, text, chunks)
 
 
 def _documents(
@@ -265,6 +270,52 @@ def _vectors_for(
         texts = {c.fingerprint: c.text for c in chunks}
         return fill_missing(start, texts, embedder, max_tokens, pending)
     return keep_only(start, {c.fingerprint for c in chunks})
+
+
+def _assemble(
+    directory: Path, documents: Sequence[_Document], store: VectorStore
+) -> Index:
+    """The index of these documents and vectors: what a build and a snapshot share."""
+    chunks = [c for d in documents for c in d.chunks]
+    manifest = Manifest(
+        schema_version=SCHEMA_VERSION,
+        extractor_version=EXTRACTOR_VERSION,
+        chunker_version=CHUNKER_VERSION,
+        embedding=store.identity,
+        dedup_version=None,
+        documents=tuple(_listed(d, store) for d in documents),
+    )
+    return Index(
+        directory,
+        manifest,
+        {d.record.filing.accession: d.record.filing for d in documents},
+        {(d.record.filing.accession, d.name): d.text for d in documents},
+        chunks,
+        build_inverted([c.text for c in chunks]),
+        store,
+    )
+
+
+def index_from_texts(
+    directory: Path,
+    records: Sequence[FilingRecord],
+    texts: Mapping[tuple[str, str], str],
+    store: VectorStore,
+) -> Index:
+    """An index in memory from canonical texts and vectors already made (the eval's
+    frozen snapshot): sections and chunks are cut again with the current rules, and a
+    chunk whose text has no vector shows up as one the caller can refuse."""
+    documents = [
+        _extracted(
+            record,
+            name,
+            texts[(record.filing.accession, name)],
+            hashlib.sha256(texts[(record.filing.accession, name)].encode()).hexdigest(),
+        )
+        for record in records
+        for name in record.documents
+    ]
+    return _assemble(directory, documents, store)
 
 
 def _listed(document: _Document, store: VectorStore) -> ManifestDocument:
@@ -340,25 +391,9 @@ def _build(
     pending = PendingVectors(root)
     recovered = set(pending.load(embedder.identity("document"))) if embedder else set()
     store = _vectors_for(chunks, start, embedder, max_tokens, pending)
-    manifest = Manifest(
-        schema_version=SCHEMA_VERSION,
-        extractor_version=EXTRACTOR_VERSION,
-        chunker_version=CHUNKER_VERSION,
-        embedding=store.identity,
-        dedup_version=None,
-        documents=tuple(_listed(d, store) for d in documents),
-    )
     root.mkdir(parents=True, exist_ok=True)
     name = _next_name(root)
-    index = Index(
-        root / name,
-        manifest,
-        {d.record.filing.accession: d.record.filing for d in documents},
-        {(d.record.filing.accession, d.name): d.text for d in documents},
-        chunks,
-        build_inverted([c.text for c in chunks]),
-        store,
-    )
+    index = _assemble(root / name, documents, store)
     scratch = Path(tempfile.mkdtemp(dir=root, prefix=".build-", suffix=".part"))
     try:
         _write(scratch, index)

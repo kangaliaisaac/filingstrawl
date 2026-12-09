@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
+from filingstrawl.cache import FilingRecord
 from filingstrawl.chunk import MAX_WORDS, Chunk, fingerprint
 from filingstrawl.edgar import Filing
 from filingstrawl.embed import EmbeddingError, EmbeddingIdentity, InputType
@@ -145,3 +146,45 @@ def check_chunk_invariants(
         assert before.end <= after.start  # no overlap, in order
     # nothing is lost: the same words, in the same order
     assert " ".join(c.text for c in chunks).split() == text.split()
+
+
+BODY = " ".join(f"word{i}" for i in range(60))
+
+
+def html(*paragraphs: str) -> bytes:
+    return "".join(f"<div>{p}</div>" for p in paragraphs).encode()
+
+
+def filing(accession: str, form: str = "8-K") -> Filing:
+    return Filing(
+        cik=7084,
+        company="ARCHER-DANIELS-MIDLAND CO",
+        accession=accession,
+        form=form,
+        filed=date(2024, 11, 4),
+        report=None,
+        primary_document="main.htm",
+    )
+
+
+class World:
+    """Two filings in a cache, and the records that say what was fetched."""
+
+    def __init__(self) -> None:
+        self.cache = MemoryCache()
+        self.records: list[FilingRecord] = []
+        self.add("0000007084-24-000001", html("Cover", "Item 2.02 Results", BODY))
+        self.add(
+            "0000007084-24-000002",
+            html("Item 4.02 Non-Reliance", "restated " + BODY),
+            exhibit=html("Press release about the restatement"),
+        )
+
+    def add(self, accession: str, main: bytes, exhibit: bytes | None = None) -> None:
+        names = ["main.htm"]
+        self.cache.put(accession, "main.htm", main)
+        if exhibit:
+            names.append("ex99.htm")
+            self.cache.put(accession, "ex99.htm", exhibit)
+        self.records = [r for r in self.records if r.filing.accession != accession]
+        self.records.append(FilingRecord(filing(accession), tuple(names)))

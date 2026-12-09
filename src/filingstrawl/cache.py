@@ -2,9 +2,10 @@
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from filingstrawl.atomic import write_atomically
 from filingstrawl.edgar import Filing, filing_from_json, filing_to_json
@@ -42,6 +43,14 @@ class FilingRecord:
     documents: tuple[str, ...]
 
 
+def record_to_json(record: FilingRecord) -> dict[str, Any]:
+    return {**filing_to_json(record.filing), "documents": list(record.documents)}
+
+
+def record_from_json(item: Mapping[str, Any]) -> FilingRecord:
+    return FilingRecord(filing_from_json(item), tuple(item["documents"]))
+
+
 class FilingLog:
     """The fetched filings, in `<root>/filings.json`, so indexing needs no network."""
 
@@ -56,10 +65,7 @@ class FilingLog:
             if not isinstance(items, list):
                 msg = "not a list of filings"
                 raise TypeError(msg)  # reported below, with the file's name
-            return [
-                FilingRecord(filing_from_json(item), tuple(item["documents"]))
-                for item in items
-            ]
+            return [record_from_json(item) for item in items]
         except (ValueError, KeyError, TypeError) as error:
             msg = f"{self._path} cannot be read ({error!r}); delete it and run fetch"
             raise CorruptFilingLogError(msg) from error
@@ -69,13 +75,7 @@ class FilingLog:
         kept = [r for r in self.records() if r.filing.accession != filing.accession]
         kept.append(FilingRecord(filing, tuple(documents)))
         kept.sort(key=lambda r: (r.filing.cik, r.filing.filed, r.filing.accession))
-        text = json.dumps(
-            [
-                {**filing_to_json(r.filing), "documents": list(r.documents)}
-                for r in kept
-            ],
-            indent=1,
-        )
+        text = json.dumps([record_to_json(r) for r in kept], indent=1)
         write_atomically(self._path, text.encode())
 
 
