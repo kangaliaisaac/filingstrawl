@@ -11,7 +11,9 @@ from filingstrawl.cache import FilingRecord
 from filingstrawl.chunk import MAX_WORDS, Chunk, fingerprint
 from filingstrawl.edgar import Filing
 from filingstrawl.embed import EmbeddingError, EmbeddingIdentity, InputType
+from filingstrawl.index import Index, index_from_texts
 from filingstrawl.sections import Section
+from filingstrawl.vectors import EMPTY
 
 
 class FakeClock:
@@ -188,3 +190,18 @@ class World:
             self.cache.put(accession, "ex99.htm", exhibit)
         self.records = [r for r in self.records if r.filing.accession != accession]
         self.records.append(FilingRecord(filing(accession), tuple(names)))
+
+
+def corpus(texts: Sequence[str], form: str = "8-K") -> Index:
+    """An index with a one-chunk document per text, at positions 0, 1, ..."""
+    records, by_key = [], {}
+    for i, text in enumerate(texts):
+        accession = f"0000000000-00-{i:06d}"
+        records.append(FilingRecord(filing(accession, form), ("main.htm",)))
+        by_key[(accession, "main.htm")] = text
+    return index_from_texts(Path(), records, by_key, EMPTY)
+
+
+def vec(*numbers: int) -> bytes:
+    """A vector of signed bytes."""
+    return bytes(n & 0xFF for n in numbers)
