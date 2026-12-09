@@ -10,7 +10,7 @@ from filingstrawl.cache import FilingRecord
 from filingstrawl.chunk import chunk_document
 from filingstrawl.edgar import Filing
 from filingstrawl.index import build_index
-from filingstrawl.sections import DOCUMENT, find_sections
+from filingstrawl.sections import DOCUMENT, Section, find_sections
 from filingstrawl.text import extract_text
 
 DOCS = FIXTURES / "docs"
@@ -99,3 +99,58 @@ def test_an_index_of_the_real_documents_finds_their_words(tmp_path: Path) -> Non
     assert len(index.chunks) == expected
     assert "reliance" in index.inverted.postings  # Item 4.02, Non-Reliance
     assert sum(index.inverted.lengths) > 2500
+
+
+ANNUAL = "0000007084-24-000009_adm-20231231.cut300k.htm"
+AMENDED = "0000007084-24-000051_adm-20231231.cut300k.htm"
+ANNUAL_FORMS = {ANNUAL: "10-K", AMENDED: "10-K/A"}
+
+
+def annual(name: str) -> tuple[str, list[Section]]:
+    """A real annual report, cut after 300 KB (its hidden XBRL header dropped)."""
+    text = extract_text((DOCS / name).read_bytes(), name)
+    return text, find_sections(text, ANNUAL_FORMS[name], is_primary=True)
+
+
+def test_an_annual_report_is_cut_into_its_items() -> None:
+    text, sections = annual(ANNUAL)
+    assert [s.label for s in sections] == [
+        DOCUMENT,
+        "Item 1. BUSINESS",
+        "Item 1A. RISK FACTORS",
+        "Item 1B. UNRESOLVED STAFF COMMENTS",
+        "Item 1C. CYBERSECURITY",
+    ]
+    cover = text[sections[0].start : sections[0].end]
+    assert "ANNUAL REPORT PURSUANT TO SECTION 13 OR 15(d)" in cover
+    business = text[sections[1].start : sections[1].end]
+    assert business.startswith("Item 1. BUSINESS\n\nCompany Overview")
+
+
+def test_page_headers_marked_continued_stay_inside_their_item() -> None:
+    text, sections = annual(ANNUAL)
+    assert not any("(Continued)" in s.label for s in sections)
+    assert text[sections[1].start : sections[1].end].count("(Continued)") == 12
+    assert text[sections[2].start : sections[2].end].count("(Continued)") == 10
+
+
+def test_an_amended_annual_report_is_cut_the_same_way() -> None:
+    text, sections = annual(AMENDED)
+    assert [s.label for s in sections] == [
+        DOCUMENT,
+        "Item 1. BUSINESS",
+        "Item 1A. RISK FACTORS",
+    ]
+    assert "Amendment No. 1" in text[sections[0].start : sections[0].end]
+    assert text[sections[1].start : sections[1].end].count("(Continued)") == 12
+
+
+@pytest.mark.parametrize("name", [ANNUAL, AMENDED])
+def test_the_chunks_of_an_annual_report_keep_every_invariant(name: str) -> None:
+    text, sections = annual(name)
+    accession = name.split("_", maxsplit=1)[0]
+    chunks = chunk_document(accession, name, text, sections)
+    assert len(chunks) > 40
+    check_chunk_invariants(text, chunks, sections, accession, name)
+    sections_seen = [c.section for c in chunks]
+    assert sections_seen == sorted(sections_seen, key=[s.label for s in sections].index)
