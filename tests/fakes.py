@@ -4,6 +4,7 @@ import hashlib
 import itertools
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from filingstrawl.edgar import Filing
 from filingstrawl.embed import EmbeddingError, EmbeddingIdentity, InputType
 from filingstrawl.index import Index, index_from_texts
 from filingstrawl.sections import Section
-from filingstrawl.vectors import EMPTY
+from filingstrawl.vectors import EMPTY, VectorStore
 
 
 class FakeClock:
@@ -192,14 +193,39 @@ class World:
         self.records.append(FilingRecord(filing(accession), tuple(names)))
 
 
-def corpus(texts: Sequence[str], form: str = "8-K") -> Index:
-    """An index with a one-chunk document per text, at positions 0, 1, ..."""
+def corpus(
+    texts: Sequence[str],
+    *,
+    filings: Sequence[Filing] | None = None,
+    vectors: Sequence[bytes] | None = None,
+) -> Index:
+    """An index with a one-chunk document per text, at positions 0, 1, ...
+
+    `filings` replaces the default filing of each; `vectors` (one per text) gives the
+    chunks vectors of the identity `corpus_identity()`.
+    """
     records, by_key = [], {}
     for i, text in enumerate(texts):
         accession = f"0000000000-00-{i:06d}"
-        records.append(FilingRecord(filing(accession, form), ("main.htm",)))
+        base = filing(accession)
+        given = filings[i] if filings else base
+        record = FilingRecord(
+            replace(given, accession=accession, primary_document="main.htm"),
+            ("main.htm",),
+        )
+        records.append(record)
         by_key[(accession, "main.htm")] = text
-    return index_from_texts(Path(), records, by_key, EMPTY)
+    store = EMPTY
+    if vectors:
+        store = VectorStore(
+            corpus_identity(),
+            {fingerprint(t): v for t, v in zip(texts, vectors, strict=True)},
+        )
+    return index_from_texts(Path(), records, by_key, store)
+
+
+def corpus_identity(input_type: InputType = "document") -> EmbeddingIdentity:
+    return EmbeddingIdentity("fake-embed", 2, "int8", input_type, "1")
 
 
 def vec(*numbers: int) -> bytes:
