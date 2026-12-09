@@ -117,7 +117,7 @@
     "title": "Vector ranker over the Embedder port",
     "spec": "4, 5",
     "acceptance": "a fake embedder gives cosine ranking; with no embedder (no key and no recorded query vectors) or with a missing vector, search uses BM25 only and says which rankers ran; with a recorded embedder and no key, both rankers run; a failed embedding call fails with the error",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f16",
@@ -133,7 +133,7 @@
     "title": "search, get_passage and list_filings",
     "spec": "5",
     "acceptance": "a hit carries its score, a citation with the exact span and `extractor_version`, and the rankers that ran; `get_passage` returns the cited text; `list_filings` honours the filters; `filingstrawl search` embeds at most one query",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f18",

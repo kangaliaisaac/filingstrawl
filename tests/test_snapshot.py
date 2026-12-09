@@ -10,6 +10,7 @@ from fakes import BODY, FakeEmbedder, World, html
 from filingstrawl.chunk import fingerprint
 from filingstrawl.embed import EmbeddingError, TokenCeilingError
 from filingstrawl.index import build_index, index_from_texts
+from filingstrawl.search import Searcher
 from filingstrawl.snapshot import SnapshotError, load_snapshot, make_snapshot
 from filingstrawl.vectors import EMPTY, VectorStore
 
@@ -200,3 +201,15 @@ def test_texts_with_no_vectors_give_an_index_whose_chunks_say_so(
     assert all(c.fingerprint not in bare.vectors.vectors for c in bare.chunks)
     assert isinstance(bare.vectors, VectorStore)
     assert fingerprint(bare.chunks[0].text) == bare.chunks[0].fingerprint
+
+
+def test_the_recorded_embedder_runs_both_rankers_with_no_network_and_no_key(
+    tmp_path: Path, world: World
+) -> None:
+    make(tmp_path / "snap", world)
+    snap = load_snapshot(tmp_path / "snap")
+
+    result = Searcher(snap.index, snap.embedder).search(QUESTIONS[0], 3)
+
+    assert result.rankers == ("bm25", "embeddings")
+    assert len(result.hits) == 3
