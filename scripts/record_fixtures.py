@@ -7,7 +7,10 @@ record one from another company (spec section 10 allows a recorded real response
 The argument `voyage` records one real Voyage embeddings answer (needs VOYAGE_API_KEY;
 the key is sent to Voyage and stored nowhere).
 The argument `documents` records the real documents the text, section and chunk tests
-read, into tests/fixtures/docs/ (large ones cut after a stated number of bytes).
+read, into tests/fixtures/docs/. A large annual report starts with a hidden XBRL header
+of about 400 KB that no reader sees; for those the header is dropped and the next
+300 KB kept (named `<name>.cut300k.htm`), so the table of contents and the start of
+Item 1 are in the fixture. The rest of the file is as EDGAR sent it.
 
 It writes tests/fixtures/: a trimmed submissions response and one older-history file,
 the corpus listing for the spec's 11 companies, and filing index pages. The recordings
@@ -72,14 +75,14 @@ EX13_CANDIDATES = [
 EX13_FROM, EX13_TO = date(2010, 1, 1), date(2025, 12, 31)
 OUT = Path("tests/fixtures")
 KEPT_ROWS = 8
-# (cik, accession, document, bytes kept or None for all). The cut ones are named
-# `<name>.first<N>k.htm`: the parser has to cope with a document that ends mid-tag.
+# (cik, accession, document, bytes kept after the hidden header, or None for all).
+# A cut document ends mid-tag: the parser has to cope with that.
 DOCUMENTS = [
     (7084, "0000007084-24-000034", "adm-20241104.htm", None),  # 8-K, Item 4.02
     (7084, "0001193125-24-054362", "d33594dnt10k.htm", None),  # NT 10-K
     (93410, "0000093410-25-000130", "cvx-20250728.htm", None),  # 8-K/A, Item 5.02
-    (7084, "0000007084-24-000009", "adm-20231231.htm", 400_000),  # 10-K
-    (7084, "0000007084-24-000051", "adm-20231231.htm", 400_000),  # 10-K/A
+    (7084, "0000007084-24-000009", "adm-20231231.htm", 300_000),  # 10-K
+    (7084, "0000007084-24-000051", "adm-20231231.htm", 300_000),  # 10-K/A
 ]
 
 
@@ -170,6 +173,17 @@ def record_ex13_fallback(fetcher: Fetcher) -> None:
     print("no EX-13 found among", EX13_CANDIDATES)
 
 
+def cut(data: bytes, kept: int | None) -> bytes:
+    """All of it, or without the hidden XBRL header the first `kept` bytes after it."""
+    if kept is None:
+        return data
+    start = data.find(b"<ix:header>")
+    end = data.find(b"</ix:header>") + len(b"</ix:header>")
+    if start < 0 or end < len(b"</ix:header>"):
+        return data[:kept]
+    return data[:start] + data[end:][:kept]
+
+
 def record_documents(fetcher: Fetcher) -> None:
     folder = OUT / "docs"
     folder.mkdir(parents=True, exist_ok=True)
@@ -177,9 +191,10 @@ def record_documents(fetcher: Fetcher) -> None:
         url = f"{ARCHIVE_URL}{cik}/{accession.replace('-', '')}/{name}"
         data = fetcher.get(url)
         stem, suffix = name.rsplit(".", 1)
-        target = f"{accession}_{stem}" + (f".first{kept // 1000}k" if kept else "")
-        (folder / f"{target}.{suffix}").write_bytes(data[:kept])
-        print("recorded", target, len(data[:kept]), "of", len(data), "bytes")
+        target = f"{accession}_{stem}" + (f".cut{kept // 1000}k" if kept else "")
+        kept_data = cut(data, kept)
+        (folder / f"{target}.{suffix}").write_bytes(kept_data)
+        print("recorded", target, len(kept_data), "of", len(data), "bytes")
 
 
 def record_voyage() -> None:

@@ -1,13 +1,16 @@
 """Offline stand-ins for the network and the clock."""
 
 import hashlib
+import itertools
 import json
 from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
+from filingstrawl.chunk import MAX_WORDS, Chunk, fingerprint
 from filingstrawl.edgar import Filing
 from filingstrawl.embed import EmbeddingError, EmbeddingIdentity, InputType
+from filingstrawl.sections import Section
 
 
 class FakeClock:
@@ -112,3 +115,27 @@ class FakeEmbedder:
     @property
     def embedded(self) -> list[str]:
         return [text for call in self.calls for text in call]
+
+
+ACCESSION = "0000093410-25-000009"
+NAME = "a.htm"
+
+
+def check_chunk_invariants(
+    text: str,
+    chunks: list[Chunk],
+    sections: list[Section],
+    accession: str = ACCESSION,
+    name: str = NAME,
+) -> None:
+    for chunk in chunks:
+        assert chunk.text == text[chunk.start : chunk.end]
+        assert 0 < len(chunk.text.split()) <= MAX_WORDS
+        assert chunk.id == f"{accession}/{name}@{chunk.start}-{chunk.end}"
+        assert chunk.fingerprint == fingerprint(chunk.text)
+        home = [s for s in sections if s.label == chunk.section]
+        assert any(s.start <= chunk.start and chunk.end <= s.end for s in home)
+    for before, after in itertools.pairwise(chunks):
+        assert before.end <= after.start  # no overlap, in order
+    # nothing is lost: the same words, in the same order
+    assert " ".join(c.text for c in chunks).split() == text.split()
