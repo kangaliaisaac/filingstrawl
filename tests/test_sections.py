@@ -240,11 +240,66 @@ def test_a_paragraph_style_cross_reference_index_is_not_sections() -> None:
     ]
 
 
-@pytest.mark.parametrize("page", ["3", "iv", "F-3", "xii", "PART II", "Part I"])
-def test_what_counts_as_a_page_reference_between_contents_rows(page: str) -> None:
-    rows = [b for n in ITEMS for b in (f"Item {n}. Heading {n}", page)]
-    text = doc("Cover", *rows, BODY, *body(ITEMS))
-    assert labels(text)[1] == "Item 1. Heading 1"
-    assert text[find_sections(text, "10-K", is_primary=True)[1].start :].startswith(
-        "Item 1. Heading 1\n\n" + BODY[:5]
+def index_after_the_body(page: str) -> str:
+    """A body of real items, then a cross-reference index that nothing repeats."""
+    rows = [b for n in ITEMS for b in (f"Item {n}. Index {n}", page)]
+    return doc("Cover", *body(ITEMS), "Form 10-K index", *rows)
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "3",
+        "47",
+        "iv",
+        "xii",
+        "F-3",
+        "Page 3",
+        "3-4",
+        "1\u201335",
+        "PART II",
+        "Part II \u2014 OTHER INFORMATION",
+    ],
+)
+def test_what_counts_as_a_page_reference_between_index_rows(page: str) -> None:
+    found = labels(index_after_the_body(page))
+    assert found == [DOCUMENT, *(f"Item {n}. Heading {n}" for n in ITEMS)]
+
+
+@pytest.mark.parametrize(
+    "answer", ["None.", "Not applicable.", "civil", "2023", "ill", "x1"]
+)
+def test_what_does_not_count_as_a_page_reference(answer: str) -> None:
+    found = labels(index_after_the_body(answer))
+    assert found[-6:] == [f"Item {n}. Index {n}" for n in ITEMS]  # kept as headings
+
+
+def test_headings_stacked_above_one_paragraph_stay_headings() -> None:
+    eight_k = doc(
+        "Cover",
+        "Item 1.01 Entry into a Material Definitive Agreement.",
+        "Item 2.03 Creation of a Direct Financial Obligation.",
+        "Item 3.02 Unregistered Sales of Equity Securities.",
+        BODY,
     )
+    assert labels(eight_k, "8-K") == [
+        DOCUMENT,
+        "Item 1.01 Entry into a Material Definitive Agreement.",
+        "Item 2.03 Creation of a Direct Financial Obligation.",
+        "Item 3.02 Unregistered Sales of Equity Securities.",
+    ]
+    stacked = [
+        "Item 12. Security Ownership of Certain Beneficial Owners",
+        "Item 13. Certain Relationships and Related Transactions",
+        "Item 14. Principal Accountant Fees and Services",
+    ]
+    ten_k = doc(
+        *body(ITEMS), *stacked, "Incorporated by reference to the proxy statement."
+    )
+    assert labels(ten_k)[-3:] == stacked
+
+
+def test_stacked_headings_that_end_in_a_page_number_are_a_contents_list() -> None:
+    rows = [f"Item {n}. Heading {n} {page}" for page, n in enumerate(ITEMS, start=7)]
+    text = doc("Cover", *body(ITEMS), "Form 10-K index", *rows)
+    assert labels(text) == [DOCUMENT, *(f"Item {n}. Heading {n}" for n in ITEMS)]

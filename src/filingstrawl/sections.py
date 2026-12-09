@@ -18,10 +18,17 @@ MAX_HEADING_WORDS = 25
 # same but are not repeated later, so they stay headings.
 MIN_CONTENTS_RUN = 3
 MAX_WORDS_BETWEEN = 40
-# Between the headings of a contents list (or a cross-reference index) there is
-# nothing but page references and part names; real items have text between them, even
-# if it is only "None." So such a run is a contents list whatever follows it.
-PAGE_REFERENCE = re.compile(r"(?:[a-z]{1,2}-)?[\divxlc]+|part\s+[ivx]+", re.IGNORECASE)
+# What may stand between the headings of a contents list (or a cross-reference
+# index): a page number or range, a roman numeral, `F-3`, `Page 3`, a part name with
+# an optional title. Real items have text between them, even if only "None.".
+PAGE_REFERENCE = re.compile(
+    r"\d{1,3}(?:\s*[-\u2013\u2014]\s*\d{1,3})?"
+    r"|(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})"
+    r"|[a-z]-\d{1,3}"
+    r"|page\s+\d{1,3}"
+    r"|part\s+[ivx]+(?:\W.*)?",
+    re.IGNORECASE,
+)
 HEADING = re.compile(
     r"item\s+(?P<number>\d\.\d{2}|\d{1,2}[a-c]?)(?![0-9a-z])", re.IGNORECASE
 )
@@ -59,11 +66,23 @@ def _runs(blocks: list[Block], candidates: list[int]) -> list[list[int]]:
     return runs
 
 
+def _row_ends_in_a_page(blocks: list[Block], first: int, second: int) -> bool:
+    """Whether only a page reference lies between two headings of a run.
+
+    With no block between them, the page reference has to close the first heading
+    itself (`Item 1A. Risk Factors 12`): headings stacked above one paragraph (several
+    8-K items answered together) have nothing between them either.
+    """
+    between = [blocks[i].text.strip() for i in range(first + 1, second)]
+    if between:
+        return all(PAGE_REFERENCE.fullmatch(text) for text in between)
+    return bool(PAGE_REFERENCE.fullmatch(blocks[first].text.split()[-1]))
+
+
 def _is_dense(blocks: list[Block], run: list[int]) -> bool:
     """Headings with only page references between them, at least MIN_CONTENTS_RUN."""
-    between = (blocks[i] for a, b in itertools.pairwise(run) for i in range(a + 1, b))
     return len(run) >= MIN_CONTENTS_RUN and all(
-        PAGE_REFERENCE.fullmatch(block.text.strip()) for block in between
+        _row_ends_in_a_page(blocks, a, b) for a, b in itertools.pairwise(run)
     )
 
 

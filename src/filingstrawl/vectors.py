@@ -1,5 +1,6 @@
 """Vectors, kept by the fingerprint of the text they came from."""
 
+import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
@@ -35,6 +36,11 @@ def keep_only(store: VectorStore, fingerprints: set[str]) -> VectorStore:
     )
 
 
+def _digest(data: bytes) -> str:
+    """A short fingerprint of a batch's bytes: a line only counts if its bytes match."""
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
 class PendingVectors:
     """Vectors that were paid for but are not in a finished index yet.
 
@@ -65,6 +71,7 @@ class PendingVectors:
             "identity": asdict(identity),
             "fingerprints": fingerprints,
             "offset": start,
+            "sha256": _digest(b"".join(vectors)),
         }
         with self._lines.open("ab") as lines:
             if lines.tell() and not self._ends_with_newline():
@@ -79,7 +86,7 @@ class PendingVectors:
     def load(self, identity: EmbeddingIdentity) -> dict[str, bytes]:
         """The pending vectors of this identity that are whole and where they say."""
         if self._loaded and self._loaded[0] == identity:
-            return self._loaded[1]
+            return dict(self._loaded[1])
         if not self._lines.is_file() or not self._blob.is_file():
             return {}
         blob, found = self._blob.read_bytes(), {}
@@ -89,7 +96,8 @@ class PendingVectors:
                 known = EmbeddingIdentity(**entry["identity"])
                 fingerprints, offset = entry["fingerprints"], entry["offset"]
                 width = known.dimension
-                whole = offset + len(fingerprints) * width <= len(blob)
+                size = len(fingerprints) * width
+                whole = _digest(blob[offset : offset + size]) == entry["sha256"]
             except ValueError, KeyError, TypeError:
                 continue
             if known == identity and whole:
@@ -97,7 +105,7 @@ class PendingVectors:
                     start = offset + i * width
                     found[fingerprint] = blob[start : start + width]
         self._loaded = (identity, found)
-        return found
+        return dict(found)
 
     def clear(self) -> None:
         """Lines go first: bytes without lines are harmless, lines without bytes not."""

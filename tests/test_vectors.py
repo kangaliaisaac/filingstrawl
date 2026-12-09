@@ -226,3 +226,37 @@ def test_the_pending_files_are_read_once_per_identity(
 
     pending.append(identity, ["b"], [b"B" * 8])  # new bytes: read again
     assert set(pending.load(identity)) == {"a", "b"}
+
+
+def test_a_pending_file_whose_bytes_were_cut_short_never_lends_them_to_a_later_batch(
+    tmp_path: Path,
+) -> None:
+    identity = FakeEmbedder().identity("document")
+    pending = PendingVectors(tmp_path)
+    pending.append(identity, ["a"], [b"A" * 8])
+    (tmp_path / "pending-vectors.bin").write_bytes(b"short")  # shorter than "a" says
+
+    pending.append(identity, ["b"], [b"B" * 8])
+
+    assert pending.load(identity) == {"b": b"B" * 8}
+
+
+def test_a_pending_line_whose_bytes_were_overwritten_is_ignored(tmp_path: Path) -> None:
+    identity = FakeEmbedder().identity("document")
+    pending = PendingVectors(tmp_path)
+    pending.append(identity, ["a", "b"], [b"A" * 8, b"B" * 8])
+    blob = tmp_path / "pending-vectors.bin"
+    blob.write_bytes(b"X" + blob.read_bytes()[1:])  # same length, one byte changed
+
+    assert PendingVectors(tmp_path).load(identity) == {}
+
+
+def test_the_loaded_vectors_cannot_be_changed_through_the_result(
+    tmp_path: Path,
+) -> None:
+    identity = FakeEmbedder().identity("document")
+    pending = PendingVectors(tmp_path)
+    pending.append(identity, ["a"], [b"A" * 8])
+    pending.load(identity)  # the files are read and cached here
+    pending.load(identity).clear()  # a caller changing what it was given
+    assert pending.load(identity) == {"a": b"A" * 8}
