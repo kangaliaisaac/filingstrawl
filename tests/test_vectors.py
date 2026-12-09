@@ -139,5 +139,37 @@ def test_a_cut_off_pending_file_gives_back_what_was_whole(tmp_path: Path) -> Non
 
     assert pending.load(identity) == {"a": b"A" * 8}
 
-    (tmp_path / "pending-vectors.jsonl").write_text('{"identity": ')  # torn line
+
+def test_stray_bytes_never_move_a_later_vector_onto_the_wrong_text(
+    tmp_path: Path,
+) -> None:
+    identity = FakeEmbedder().identity("document")
+    pending = PendingVectors(tmp_path)
+    pending.append(identity, ["a"], [b"A" * 8])
+    with (tmp_path / "pending-vectors.bin").open("ab") as blob:
+        blob.write(b"STRAYBYT")  # bytes whose line was never written
+    pending.append(identity, ["b"], [b"B" * 8])
+
+    assert pending.load(identity) == {"a": b"A" * 8, "b": b"B" * 8}
+
+
+def test_a_torn_line_is_skipped_and_the_next_append_is_not_swallowed(
+    tmp_path: Path,
+) -> None:
+    identity = FakeEmbedder().identity("document")
+    pending = PendingVectors(tmp_path)
+    pending.append(identity, ["a"], [b"A" * 8])
+    with (tmp_path / "pending-vectors.jsonl").open("ab") as lines:
+        lines.write(b'{"identity": {"model": "fa')  # cut off, no newline
+    pending.append(identity, ["b"], [b"B" * 8])
+    pending.append(identity, ["c"], [b"C" * 8])
+
+    assert pending.load(identity) == {"a": b"A" * 8, "b": b"B" * 8, "c": b"C" * 8}
+
+
+def test_a_line_that_points_past_the_bytes_is_ignored(tmp_path: Path) -> None:
+    identity = FakeEmbedder().identity("document")
+    pending = PendingVectors(tmp_path)
+    pending.append(identity, ["a"], [b"A" * 8])
+    (tmp_path / "pending-vectors.bin").write_bytes(b"short")
     assert pending.load(identity) == {}

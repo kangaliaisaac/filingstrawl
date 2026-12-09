@@ -1,3 +1,4 @@
+import fcntl
 import io
 import json
 from pathlib import Path
@@ -339,3 +340,31 @@ def test_index_says_when_a_fetched_document_is_gone_from_the_cache(
 
     assert status == 1
     assert "not in the document cache; fetch it again" in capsys.readouterr().err
+
+
+def test_a_cache_folder_that_cannot_be_written_is_reported_not_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o500)
+    try:
+        status, _ = fetch(locked, transport())
+    finally:
+        locked.chmod(0o700)
+
+    assert status == 1
+    assert "Permission denied" in capsys.readouterr().err
+
+
+def test_an_index_that_is_being_built_elsewhere_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fetch(tmp_path, transport())
+    (tmp_path / "index").mkdir()
+    with (tmp_path / "index" / ".lock").open("a") as other:
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        status, _ = run_index(tmp_path)
+
+    assert status == 1
+    assert "another build is running" in capsys.readouterr().err

@@ -39,8 +39,10 @@ class PendingVectors:
     """Vectors that were paid for but are not in a finished index yet.
 
     A full build is hundreds of paid calls; if call 300 fails, the first 299 are kept
-    here, appended as they arrive, and the next build starts from them. The bytes are
-    written before the line that describes them, so a crash leaves nothing half-known.
+    here, appended as they arrive, and the next build starts from them. Each line of
+    the index file says where its bytes start, so bytes without a line (a crash
+    between the two writes) and a torn line never shift a later vector onto the wrong
+    text: a line that cannot be trusted is skipped and the rest still counts.
     """
 
     def __init__(self, directory: Path) -> None:
@@ -51,32 +53,42 @@ class PendingVectors:
         self, identity: EmbeddingIdentity, fingerprints: list[str], vectors: list[bytes]
     ) -> None:
         self._blob.parent.mkdir(parents=True, exist_ok=True)
+        start = self._blob.stat().st_size if self._blob.exists() else 0
         with self._blob.open("ab") as blob:
             blob.write(b"".join(vectors))
-        line = json.dumps({"identity": asdict(identity), "fingerprints": fingerprints})
-        with self._lines.open("a") as lines:
-            lines.write(line + "\n")
+        entry = {
+            "identity": asdict(identity),
+            "fingerprints": fingerprints,
+            "offset": start,
+        }
+        with self._lines.open("ab") as lines:
+            if lines.tell() and not self._ends_with_newline():
+                lines.write(b"\n")  # a torn line must not swallow this one
+            lines.write(json.dumps(entry).encode() + b"\n")
+
+    def _ends_with_newline(self) -> bool:
+        with self._lines.open("rb") as lines:
+            lines.seek(-1, 2)
+            return lines.read(1) == b"\n"
 
     def load(self, identity: EmbeddingIdentity) -> dict[str, bytes]:
-        """The pending vectors of this identity; a line that cannot be read ends it."""
+        """The pending vectors of this identity that are whole and where they say."""
         if not self._lines.is_file() or not self._blob.is_file():
             return {}
-        blob, found, offset = self._blob.read_bytes(), {}, 0
-        for line in self._lines.read_text().splitlines():
+        blob, found = self._blob.read_bytes(), {}
+        for line in self._lines.read_bytes().splitlines():
             try:
                 entry = json.loads(line)
                 known = EmbeddingIdentity(**entry["identity"])
-                fingerprints = entry["fingerprints"]
+                fingerprints, offset = entry["fingerprints"], entry["offset"]
+                width = known.dimension
+                whole = offset + len(fingerprints) * width <= len(blob)
             except ValueError, KeyError, TypeError:
-                break
-            size = len(fingerprints) * known.dimension
-            if offset + size > len(blob):
-                break
-            if known == identity:
+                continue
+            if known == identity and whole:
                 for i, fingerprint in enumerate(fingerprints):
-                    start = offset + i * known.dimension
-                    found[fingerprint] = blob[start : start + known.dimension]
-            offset += size
+                    start = offset + i * width
+                    found[fingerprint] = blob[start : start + width]
         return found
 
     def clear(self) -> None:

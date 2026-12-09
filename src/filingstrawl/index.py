@@ -5,12 +5,14 @@ directory beside the live one and only then replaces `CURRENT`, so a reader sees
 old index or the new one, and a build that fails leaves the old one in place.
 """
 
+import fcntl
 import hashlib
 import json
 import re
 import shutil
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -37,8 +39,13 @@ from filingstrawl.vectors import (
 
 SCHEMA_VERSION = 1
 CURRENT = "CURRENT"
+LOCK = ".lock"
 BUILD = re.compile(r"build-(\d{6})")  # a finished build directory
 SCRATCH = re.compile(r"\.build-.*\.part")  # one that is being written, or was cut off
+
+
+class BuildInProgressError(RuntimeError):
+    """Another build is writing to this index folder; two at once would clash."""
 
 
 class MissingDocumentError(RuntimeError):
@@ -89,6 +96,19 @@ class _Document:
     sha256: str
     text: str
     chunks: list[Chunk]
+
+
+@contextmanager
+def _one_build_at_a_time(root: Path) -> Iterator[None]:
+    """Lock the folder for a whole build; the OS frees the lock if the build dies."""
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / LOCK).open("a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            msg = f"another build is running in {root}; wait for it to finish"
+            raise BuildInProgressError(msg) from error
+        yield
 
 
 def _current(root: Path) -> Path | None:
@@ -222,11 +242,11 @@ def _previous(root: Path) -> tuple[Index | None, VectorStore]:
         return None, EMPTY
     try:
         store = vectors.load(directory)
-    except OSError, KeyError, ValueError, TypeError:
-        store = EMPTY
+    except FileNotFoundError, KeyError, ValueError, TypeError:
+        store = EMPTY  # missing, cut off or in another layout; anything else is raised
     try:
         return load_index(root), store
-    except OSError, KeyError, ValueError, TypeError:
+    except FileNotFoundError, KeyError, ValueError, TypeError:
         return None, store
 
 
@@ -298,12 +318,24 @@ def build_index(
     """Build a new index from the fetched filings and switch it in.
 
     With an embedder, chunks without a vector get one (never past `max_tokens`);
-    without one, the vectors of unchanged text are kept.
+    without one, the vectors of unchanged text are kept. One build runs at a time.
     """
+    with _one_build_at_a_time(root):
+        return _build(root, records, cache, embedder, max_tokens)
+
+
+def _build(
+    root: Path,
+    records: Sequence[FilingRecord],
+    cache: DocumentCache,
+    embedder: Embedder | None,
+    max_tokens: int,
+) -> BuildReport:
     previous, start = _previous(root)
     documents, reused = _documents(records, cache, previous)
     chunks = [c for d in documents for c in d.chunks]
     pending = PendingVectors(root)
+    recovered = set(pending.load(embedder.identity("document"))) if embedder else set()
     store = _vectors_for(chunks, start, embedder, max_tokens, pending)
     manifest = Manifest(
         schema_version=SCHEMA_VERSION,
@@ -332,7 +364,8 @@ def build_index(
         shutil.rmtree(scratch, ignore_errors=True)  # nothing left if it was renamed
     live = _current(root)
     write_atomically(root / CURRENT, name.encode())
-    pending.clear()
+    if embedder:  # a build without one never looked at the pending vectors
+        pending.clear()
     _prune(root, {name, *([live.name] if live else [])})
     known = set(start.vectors) if start.identity == store.identity else set()
-    return BuildReport(index, reused, len(set(store.vectors) - known))
+    return BuildReport(index, reused, len(set(store.vectors) - known - recovered))

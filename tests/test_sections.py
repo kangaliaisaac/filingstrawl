@@ -171,3 +171,34 @@ def test_which_lines_are_item_headings(line: str, is_heading: bool) -> None:
 def test_no_headings_is_one_document_section_and_no_text_is_none() -> None:
     assert labels(doc("a", "b")) == ["document"]
     assert find_sections("", "10-K", is_primary=True) == []
+
+
+def test_a_contents_list_is_one_whatever_follows_it() -> None:
+    # The body's headings are not at the start of a block ("PART I - Item 1 ..."), so
+    # nothing repeats the items later; the dense list must not become sections.
+    body_without_headings = [
+        b for n in ITEMS for b in (f"PART I - Item {n}. Heading {n}", BODY)
+    ]
+    text = doc("Cover", *contents(ITEMS), "PART I", *body_without_headings)
+    assert labels(text) == [DOCUMENT]
+
+
+def test_a_cross_reference_index_at_the_end_is_not_sections() -> None:
+    index = [f"Item {n}. Heading {n}\n{page}" for page, n in enumerate(ITEMS, start=7)]
+    text = doc("Cover", *contents(ITEMS), BODY, *body(ITEMS), "Form 10-K index", *index)
+    found = labels(text)
+    assert found == [DOCUMENT, *(f"Item {n}. Heading {n}" for n in ITEMS)]
+    last = find_sections(text, "10-K", is_primary=True)[-1]
+    assert text[last.start : last.end].endswith(f"Item 4. Heading 4\n{len(ITEMS) + 6}")
+
+
+def test_short_real_items_stay_headings_even_when_an_index_repeats_them_later() -> None:
+    pointer = "Incorporated by reference to the definitive proxy statement."
+    late = ["10", "11", "12", "13", "14"]
+    index = [f"Item {n}. Heading {n}\n{p}" for p, n in enumerate(late, start=90)]
+    text = doc(
+        *body(ITEMS),
+        *(b for n in late for b in (f"Item {n}. Heading {n}", pointer)),
+        "Form 10-K index", *index,
+    )  # fmt: skip
+    assert labels(text)[-5:] == [f"Item {n}. Heading {n}" for n in late]

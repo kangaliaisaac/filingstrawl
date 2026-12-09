@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from fakes import FIXTURES
 
@@ -83,8 +85,8 @@ def test_a_hidden_cell_that_is_never_closed_does_not_swallow_the_table_end() -> 
     assert text(html) == "one\n\ntwo"
 
 
-def test_a_hidden_element_does_not_hide_what_follows_its_parent() -> None:
-    assert text('<div><span style="display:none">x</div><p>one</p>') == "one"
+def test_closing_a_parent_ends_the_block_even_when_a_hidden_child_was_open() -> None:
+    assert text('<div>a<span style="display:none">x</div>b') == "a\n\nb"
 
 
 @pytest.mark.parametrize(
@@ -103,13 +105,16 @@ def test_a_document_cut_off_inside_a_tag_leaves_no_tag_text(cut: str) -> None:
 def test_a_real_document_cut_off_inside_a_tag_still_gives_clean_text() -> None:
     raw = (FIXTURES / "docs" / "0000093410-25-000130_cvx-20250728.htm").read_bytes()
     inside = raw.rfind(b"<", 0, len(raw) // 2)  # a tag opening, cut right after it
+    assert b">" not in raw[inside : inside + 6]  # the cut really is inside a tag
     cut = extract_text(raw[: inside + 6], "a.htm")
     assert cut and "<" not in cut and ">" not in cut
 
 
 def test_loose_html_with_many_unclosed_tags_is_parsed_in_linear_time() -> None:
     html = "<font>" * 20000 + "<p>text</p>" * 2000
+    started = time.perf_counter()
     assert text(html).count("text") == 2000
+    assert time.perf_counter() - started < 2.0  # quadratic scanning takes far longer
 
 
 def test_the_same_bytes_always_give_the_same_text() -> None:

@@ -29,7 +29,7 @@ from filingstrawl.fetch import (
     urllib_transport,
     user_agent_from_env,
 )
-from filingstrawl.index import MissingDocumentError, build_index
+from filingstrawl.index import BuildInProgressError, MissingDocumentError, build_index
 from filingstrawl.voyage import VoyageEmbedder, urllib_post
 
 
@@ -138,7 +138,13 @@ def _index(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) ->
         report = build_index(
             root, records, cache, embedder_from_env(environ), args.max_tokens
         )
-    except (TokenCeilingError, EmbeddingError, MissingDocumentError) as error:
+    except (
+        TokenCeilingError,
+        EmbeddingError,
+        MissingDocumentError,
+        BuildInProgressError,
+        OSError,
+    ) as error:
         _report(str(error))
         return 1
     documents = report.index.manifest.documents
@@ -167,7 +173,7 @@ def run(
         if args.command == "index":
             return _index(args, environ, out)
         return _fetch(args, environ, transport, clock, out)
-    except CorruptFilingLogError as error:
+    except (CorruptFilingLogError, OSError) as error:
         _report(str(error))
         return 1
 

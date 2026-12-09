@@ -1,5 +1,6 @@
 """Sections: the runs of canonical text under an item heading, such as `Item 1A`."""
 
+import itertools
 import re
 from dataclasses import dataclass
 
@@ -17,6 +18,11 @@ MAX_HEADING_WORDS = 25
 # same but are not repeated later, so they stay headings.
 MIN_CONTENTS_RUN = 3
 MAX_WORDS_BETWEEN = 40
+# A run this long with no more text than a page number between its headings is a
+# contents list (or a cross-reference index) whatever follows it: real items have at
+# least a sentence between them.
+DENSE_RUN = 5
+MAX_ROW_WORDS = 3
 HEADING = re.compile(
     r"item\s+(?P<number>\d\.\d{2}|\d{1,2}[a-c]?)(?![0-9a-z])", re.IGNORECASE
 )
@@ -54,6 +60,11 @@ def _runs(blocks: list[Block], candidates: list[int]) -> list[list[int]]:
     return runs
 
 
+def _is_dense(blocks: list[Block], run: list[int]) -> bool:
+    gaps = (sum(b.words for b in blocks[a + 1 : b]) for a, b in itertools.pairwise(run))
+    return len(run) >= DENSE_RUN and all(gap <= MAX_ROW_WORDS for gap in gaps)
+
+
 def _heading_blocks(blocks: list[Block]) -> list[int]:
     """Indexes of the blocks that are headings: no page headers, no contents list."""
     candidates = [
@@ -63,7 +74,7 @@ def _heading_blocks(blocks: list[Block]) -> list[int]:
         and block.words <= MAX_HEADING_WORDS
         and not CONTINUED.search(block.text)
     ]
-    runs = _runs(blocks, candidates)
+    runs = [r for r in _runs(blocks, candidates) if not _is_dense(blocks, r)]
     headings = []
     for position, run in enumerate(runs):
         later = {_item(blocks[i]) for after in runs[position + 1 :] for i in after}
