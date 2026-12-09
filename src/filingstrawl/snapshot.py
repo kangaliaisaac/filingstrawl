@@ -31,9 +31,12 @@ from filingstrawl.embed import (
     InputType,
 )
 from filingstrawl.index import Index, build_index, index_from_texts
+from filingstrawl.scoring import Question, QuestionScore, Shown, evaluate
+from filingstrawl.search import Searcher, SearchFilters
 from filingstrawl.text import EXTRACTOR_VERSION
 from filingstrawl.vectors import VectorStore
 
+DEFAULT_K = 10  # the eval looks at the top ten hits (recall@10)
 SCHEMA_VERSION = 1
 QUERIES = "queries"
 
@@ -201,3 +204,20 @@ def make_snapshot(
         )
         save_snapshot(directory, records, index.texts, index.vectors, queries)
     return index
+
+
+def evaluate_snapshot(
+    snap: Snapshot, questions: Sequence[Question], *, embeddings: bool
+) -> list[QuestionScore]:
+    """Score the questions on the snapshot, with BM25 only or with embeddings fused in.
+
+    The embeddings run on the recorded vectors, so this needs no network and no key.
+    """
+    searcher = Searcher(snap.index, snap.embedder if embeddings else None)
+
+    def search(question: Question) -> list[Shown]:
+        filters = SearchFilters.from_json(question.filters)
+        result = searcher.search(question.text, DEFAULT_K, filters)
+        return [hit.shown() for hit in result.hits]
+
+    return evaluate(questions, snap.texts, search)

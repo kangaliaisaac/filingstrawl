@@ -10,8 +10,14 @@ from fakes import BODY, FakeEmbedder, World, html
 from filingstrawl.chunk import fingerprint
 from filingstrawl.embed import EmbeddingError, TokenCeilingError
 from filingstrawl.index import build_index, index_from_texts
+from filingstrawl.scoring import Evidence, Question
 from filingstrawl.search import Searcher
-from filingstrawl.snapshot import SnapshotError, load_snapshot, make_snapshot
+from filingstrawl.snapshot import (
+    SnapshotError,
+    evaluate_snapshot,
+    load_snapshot,
+    make_snapshot,
+)
 from filingstrawl.vectors import EMPTY, VectorStore
 
 QUESTIONS = ["Why was the report late?", "Who resigned?"]
@@ -213,3 +219,24 @@ def test_the_recorded_embedder_runs_both_rankers_with_no_network_and_no_key(
 
     assert result.rankers == ("bm25", "embeddings")
     assert len(result.hits) == 3
+
+
+def test_the_questions_of_a_snapshot_are_scored_with_and_without_embeddings(
+    tmp_path: Path, world: World
+) -> None:
+    asked = ["Item 2.02 Results", "Who resigned?"]
+    make_snapshot(tmp_path / "snap", world.records, world.cache, FakeEmbedder(), asked)
+    snap = load_snapshot(tmp_path / "snap")
+    evidence = Evidence("Item 2.02 Results", "0000007084-24-000001", "main.htm")
+    questions = [
+        Question("q1", "Item 2.02 Results", "section", "dev", (evidence,), {}),
+        Question("q2", "Who resigned?", "unanswerable", "dev", (), {}),
+    ]
+
+    plain = evaluate_snapshot(snap, questions, embeddings=False)
+    fused = evaluate_snapshot(snap, questions, embeddings=True)
+
+    assert [s.id for s in plain] == ["q1"]  # the unanswerable question is left out
+    for scores in (plain, fused):
+        assert scores[0].metrics.recall_5 == 1.0
+        assert scores[0].metrics.citation_correctness == 1.0
