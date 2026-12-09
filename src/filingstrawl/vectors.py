@@ -35,35 +35,100 @@ def keep_only(store: VectorStore, fingerprints: set[str]) -> VectorStore:
     )
 
 
-def _embed(todo: Mapping[str, str], embedder: Embedder, width: int) -> dict[str, bytes]:
-    """Embed the texts in batches, checking that each answer is a whole vector."""
+class PendingVectors:
+    """Vectors that were paid for but are not in a finished index yet.
+
+    A full build is hundreds of paid calls; if call 300 fails, the first 299 are kept
+    here, appended as they arrive, and the next build starts from them. The bytes are
+    written before the line that describes them, so a crash leaves nothing half-known.
+    """
+
+    def __init__(self, directory: Path) -> None:
+        self._blob = directory / "pending-vectors.bin"
+        self._lines = directory / "pending-vectors.jsonl"
+
+    def append(
+        self, identity: EmbeddingIdentity, fingerprints: list[str], vectors: list[bytes]
+    ) -> None:
+        self._blob.parent.mkdir(parents=True, exist_ok=True)
+        with self._blob.open("ab") as blob:
+            blob.write(b"".join(vectors))
+        line = json.dumps({"identity": asdict(identity), "fingerprints": fingerprints})
+        with self._lines.open("a") as lines:
+            lines.write(line + "\n")
+
+    def load(self, identity: EmbeddingIdentity) -> dict[str, bytes]:
+        """The pending vectors of this identity; a line that cannot be read ends it."""
+        if not self._lines.is_file() or not self._blob.is_file():
+            return {}
+        blob, found, offset = self._blob.read_bytes(), {}, 0
+        for line in self._lines.read_text().splitlines():
+            try:
+                entry = json.loads(line)
+                known = EmbeddingIdentity(**entry["identity"])
+                fingerprints = entry["fingerprints"]
+            except ValueError, KeyError, TypeError:
+                break
+            size = len(fingerprints) * known.dimension
+            if offset + size > len(blob):
+                break
+            if known == identity:
+                for i, fingerprint in enumerate(fingerprints):
+                    start = offset + i * known.dimension
+                    found[fingerprint] = blob[start : start + known.dimension]
+            offset += size
+        return found
+
+    def clear(self) -> None:
+        self._blob.unlink(missing_ok=True)
+        self._lines.unlink(missing_ok=True)
+
+
+def _embed(
+    todo: Mapping[str, str],
+    embedder: Embedder,
+    identity: EmbeddingIdentity,
+    pending: PendingVectors | None,
+) -> dict[str, bytes]:
+    """Embed in batches; each answer is checked and kept as soon as it arrives."""
     fingerprints = list(todo)
     new: dict[str, bytes] = {}
     for start in range(0, len(fingerprints), BATCH):
         batch = fingerprints[start : start + BATCH]
         answer = embedder.embed([todo[f] for f in batch], "document")
-        if len(answer) != len(batch) or any(len(v) != width for v in answer):
+        if len(answer) != len(batch) or any(
+            len(v) != identity.dimension for v in answer
+        ):
+            width = identity.dimension
             msg = f"the embedder did not return {len(batch)} vectors of {width} bytes"
             raise EmbeddingError(msg)
+        if pending:
+            pending.append(identity, batch, answer)
         new.update(zip(batch, answer, strict=True))
     return new
 
 
 def fill_missing(
-    store: VectorStore, texts: Mapping[str, str], embedder: Embedder, max_tokens: int
+    store: VectorStore,
+    texts: Mapping[str, str],
+    embedder: Embedder,
+    max_tokens: int,
+    pending: PendingVectors | None = None,
 ) -> VectorStore:
     """A store with a vector for each text (by fingerprint), embedding only what is new.
 
-    Vectors of another embedding identity are not reusable and are dropped. The token
-    count is checked against the ceiling before the first call that costs money.
+    Vectors of another embedding identity are not reusable and are dropped; vectors
+    paid for by a build that then failed (`pending`) are. The token count is checked
+    against the ceiling before the first call that costs money.
     """
     identity = embedder.identity("document")
-    kept = store.vectors if store.identity == identity else {}
+    kept = dict(store.vectors) if store.identity == identity else {}
+    kept |= pending.load(identity) if pending else {}
     todo = {f: text for f, text in texts.items() if f not in kept}
     new: dict[str, bytes] = {}
     if todo:
         check_ceiling(embedder.count_tokens(list(todo.values())), max_tokens)
-        new = _embed(todo, embedder, identity.dimension)
+        new = _embed(todo, embedder, identity, pending)
     return VectorStore(identity, {f: kept[f] if f in kept else new[f] for f in texts})
 
 
@@ -83,6 +148,9 @@ def load(directory: Path) -> VectorStore:
     identity = EmbeddingIdentity(**meta["identity"])
     blob = (directory / VECTORS).read_bytes()
     width = identity.dimension
+    if len(blob) != width * len(meta["fingerprints"]):
+        msg = f"{directory / VECTORS} does not hold {len(meta['fingerprints'])} vectors"
+        raise ValueError(msg)
     vectors = {
         fingerprint: blob[i * width : (i + 1) * width]
         for i, fingerprint in enumerate(meta["fingerprints"])

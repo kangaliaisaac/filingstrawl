@@ -145,9 +145,12 @@ def send(request: urllib.request.Request) -> tuple[int, bytes]:
             return response.status, body
     except urllib.error.HTTPError as error:
         try:
-            return error.code, error.read() if error.fp else b""
+            body = error.read() if error.fp else b""
+        except OSError, http.client.HTTPException:
+            body = b""  # the status is what matters; the message was cut off
         finally:
             error.close()
+        return error.code, body
     except (OSError, http.client.HTTPException, EOFError, zlib.error) as error:
         return NETWORK_ERROR, f"{type(error).__name__}: {error}".encode()
 

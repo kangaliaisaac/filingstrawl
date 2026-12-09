@@ -85,11 +85,17 @@ class FakeEmbedder:
     """A deterministic embedder that records what it was asked, and costs nothing."""
 
     def __init__(
-        self, version: str = "1", dimension: int = 8, *, broken: bool = False
+        self,
+        version: str = "1",
+        dimension: int = 8,
+        *,
+        broken: bool = False,
+        fail_on_call: int | None = None,
     ) -> None:
         self.version = version
         self.dimension = dimension
         self.broken = broken
+        self.fail_on_call = fail_on_call  # the 1-based embed call that fails
         self.counted: list[int] = []
         self.calls: list[list[str]] = []  # the texts of each embed call
 
@@ -104,7 +110,7 @@ class FakeEmbedder:
 
     def embed(self, texts: Sequence[str], input_type: InputType) -> list[bytes]:
         self.calls.append(list(texts))
-        if self.broken:
+        if self.broken or self.fail_on_call == len(self.calls):
             msg = "the embedding service is down"
             raise EmbeddingError(msg)
         return [

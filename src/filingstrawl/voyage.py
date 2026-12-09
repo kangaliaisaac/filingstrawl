@@ -9,7 +9,7 @@ import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 
 from filingstrawl.embed import EmbeddingError, EmbeddingIdentity, InputType
-from filingstrawl.fetch import NETWORK_ERROR, RETRY_STATUSES, RETRY_WAITS, send
+from filingstrawl.fetch import NETWORK_ERROR, send
 
 URL = "https://api.voyageai.com/v1/embeddings"
 MODEL = "voyage-4"
@@ -18,7 +18,14 @@ DTYPE = "int8"
 # Bumped when the way the API is called changes what the vectors mean.
 VERSION = "1"
 INT8 = range(-128, 128)
-CHARS_PER_TOKEN = 4  # a pessimistic estimate; Voyage counts on its own servers
+# Voyage has no token-counting endpoint, and its own rule of thumb is five characters
+# a token. Filing tables of figures and symbols run denser, so the estimate is
+# pessimistic: a ceiling that stops too early is safe, one that stops too late is not.
+CHARS_PER_TOKEN = 3
+# A full build is hundreds of paid calls in a row, so a throttled one waits longer than
+# the SEC fetcher does before it gives up and the paid vectors so far are kept.
+RETRY_WAITS = (1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0)
+RETRY_STATUSES = frozenset({429})
 
 # (url, headers, body) -> (status, body): the real network or a recorded answer.
 Post = Callable[[str, Mapping[str, str], bytes], tuple[int, bytes]]
@@ -44,16 +51,15 @@ def parse_response(body: bytes, expected: int) -> list[bytes]:
     """The vectors of a successful answer, in input order, each a byte per dimension."""
     try:
         rows = sorted(json.loads(body)["data"], key=lambda row: row["index"])
+        ordered = [row["index"] for row in rows] == list(range(expected))
+        numbers = [v for row in rows for v in row["embedding"]]
+        in_range = all(type(v) is int and v in INT8 for v in numbers)
         vectors = [bytes(value & 0xFF for value in row["embedding"]) for row in rows]
-        in_range = all(v in INT8 for row in rows for v in row["embedding"])
     except (ValueError, KeyError, TypeError) as error:
         msg = f"Voyage answered with something that is not a list of vectors: {error!r}"
         raise EmbeddingError(msg) from error
-    if (
-        len(vectors) != expected
-        or not in_range
-        or {len(v) for v in vectors} - {DIMENSION}
-    ):
+    wrong_width = {len(v) for v in vectors} - {DIMENSION}
+    if len(vectors) != expected or not ordered or not in_range or wrong_width:
         msg = f"Voyage did not return {expected} int8 vectors of {DIMENSION} numbers"
         raise EmbeddingError(msg)
     return vectors

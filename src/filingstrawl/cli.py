@@ -9,7 +9,7 @@ from datetime import date
 from pathlib import Path
 from typing import TextIO
 
-from filingstrawl.cache import DiskCache, UnsafeNameError
+from filingstrawl.cache import CorruptFilingLogError, DiskCache, UnsafeNameError
 from filingstrawl.edgar import Filters, InvalidFiltersError, MalformedHistoryError
 from filingstrawl.embed import (
     DEFAULT_MAX_TOKENS,
@@ -129,13 +129,14 @@ def embedder_from_env(environ: Mapping[str, str]) -> Embedder | None:
 def _index(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) -> int:
     cache = DiskCache(args.cache_dir)
     root = args.index_dir or args.cache_dir / "index"
+    records = cache.log.records()
+    if not records:
+        listed = args.cache_dir / "filings.json"
+        _report(f"no fetched filings are recorded in {listed}; run fetch first")
+        return 1
     try:
         report = build_index(
-            root,
-            cache.log.records(),
-            cache,
-            embedder_from_env(environ),
-            args.max_tokens,
+            root, records, cache, embedder_from_env(environ), args.max_tokens
         )
     except (TokenCeilingError, EmbeddingError, MissingDocumentError) as error:
         _report(str(error))
@@ -162,9 +163,13 @@ def run(
     2 when the command could not start (no User-Agent, filters that select nothing).
     """
     args = _parser().parse_args(argv)
-    if args.command == "index":
-        return _index(args, environ, out)
-    return _fetch(args, environ, transport, clock, out)
+    try:
+        if args.command == "index":
+            return _index(args, environ, out)
+        return _fetch(args, environ, transport, clock, out)
+    except CorruptFilingLogError as error:
+        _report(str(error))
+        return 1
 
 
 def main() -> None:

@@ -66,6 +66,20 @@ def test_an_http_error_keeps_its_body(monkeypatch: pytest.MonkeyPatch) -> None:
     assert urllib_transport(URL, HEADERS) == (401, b'{"detail": "bad key"}')
 
 
+def test_an_error_body_that_cannot_be_read_still_gives_the_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Cut(io.BytesIO):
+        def read(self, *_: object) -> bytes:
+            raise http.client.IncompleteRead(b"par")
+
+    def refused() -> Exception:
+        return urllib.error.HTTPError(URL, 503, "Unavailable", Message(), Cut(b"x"))
+
+    serve(monkeypatch, refused)
+    assert urllib_transport(URL, HEADERS) == (503, b"")
+
+
 def test_an_http_error_comes_back_as_its_status(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

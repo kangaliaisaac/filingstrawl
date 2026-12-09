@@ -11,7 +11,15 @@ from filingstrawl.embed import (
     TokenCeilingError,
     check_ceiling,
 )
-from filingstrawl.vectors import EMPTY, VectorStore, fill_missing, keep_only, load, save
+from filingstrawl.vectors import (
+    EMPTY,
+    PendingVectors,
+    VectorStore,
+    fill_missing,
+    keep_only,
+    load,
+    save,
+)
 
 TEXTS = {"fp1": "one two three", "fp2": "four five", "fp3": "six"}
 
@@ -92,3 +100,44 @@ def test_keeping_only_the_texts_still_indexed() -> None:
     assert set(kept.vectors) == {"fp1", "fp3"}
     assert kept.identity == store.identity
     assert isinstance(kept, VectorStore)
+
+
+def test_a_vector_file_of_the_wrong_length_is_refused(tmp_path: Path) -> None:
+    save(fill_missing(EMPTY, TEXTS, FakeEmbedder(), 1000), tmp_path)
+    blob = (tmp_path / "vectors.bin").read_bytes()
+    (tmp_path / "vectors.bin").write_bytes(blob[:-3])
+    with pytest.raises(ValueError, match="does not hold 3 vectors"):
+        load(tmp_path)
+
+
+def test_pending_vectors_are_kept_per_identity_and_cleared(tmp_path: Path) -> None:
+    embedder = FakeEmbedder()
+    one, other = (
+        embedder.identity("document"),
+        FakeEmbedder(version="2").identity("document"),
+    )
+    pending = PendingVectors(tmp_path)
+    assert pending.load(one) == {}
+
+    pending.append(one, ["a", "b"], [b"A" * 8, b"B" * 8])
+    pending.append(other, ["c"], [b"C" * 8])
+    pending.append(one, ["d"], [b"D" * 8])
+
+    assert pending.load(one) == {"a": b"A" * 8, "b": b"B" * 8, "d": b"D" * 8}
+    assert pending.load(other) == {"c": b"C" * 8}
+    pending.clear()
+    assert pending.load(one) == {}
+
+
+def test_a_cut_off_pending_file_gives_back_what_was_whole(tmp_path: Path) -> None:
+    identity = FakeEmbedder().identity("document")
+    pending = PendingVectors(tmp_path)
+    pending.append(identity, ["a"], [b"A" * 8])
+    pending.append(identity, ["b"], [b"B" * 8])
+    blob = tmp_path / "pending-vectors.bin"
+    blob.write_bytes(blob.read_bytes()[:-3])  # the last answer was cut off
+
+    assert pending.load(identity) == {"a": b"A" * 8}
+
+    (tmp_path / "pending-vectors.jsonl").write_text('{"identity": ')  # torn line
+    assert pending.load(identity) == {}

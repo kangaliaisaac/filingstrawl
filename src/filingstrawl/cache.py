@@ -30,6 +30,10 @@ def check_name(accession: str, name: str) -> None:
         raise UnsafeNameError(msg)
 
 
+class CorruptFilingLogError(RuntimeError):
+    """`filings.json` cannot be read; the documents are cached, so fetch rebuilds it."""
+
+
 @dataclass(frozen=True)
 class FilingRecord:
     """A filing that was fetched and the names of the documents taken for it."""
@@ -47,10 +51,18 @@ class FilingLog:
     def records(self) -> list[FilingRecord]:
         if not self._path.is_file():
             return []
-        return [
-            FilingRecord(filing_from_json(item), tuple(item["documents"]))
-            for item in json.loads(self._path.read_text())
-        ]
+        try:
+            items = json.loads(self._path.read_text())
+            if not isinstance(items, list):
+                msg = "not a list of filings"
+                raise TypeError(msg)  # reported below, with the file's name
+            return [
+                FilingRecord(filing_from_json(item), tuple(item["documents"]))
+                for item in items
+            ]
+        except (ValueError, KeyError, TypeError) as error:
+            msg = f"{self._path} cannot be read ({error!r}); delete it and run fetch"
+            raise CorruptFilingLogError(msg) from error
 
     def record(self, filing: Filing, documents: list[str]) -> None:
         """Add or replace a filing's record; the file is replaced in one step."""

@@ -76,7 +76,7 @@ EX13_FROM, EX13_TO = date(2010, 1, 1), date(2025, 12, 31)
 OUT = Path("tests/fixtures")
 KEPT_ROWS = 8
 # (cik, accession, document, bytes kept after the hidden header, or None for all).
-# A cut document ends mid-tag: the parser has to cope with that.
+# A cut document may end mid-tag or mid-text; the parser has to cope with that.
 DOCUMENTS = [
     (7084, "0000007084-24-000034", "adm-20241104.htm", None),  # 8-K, Item 4.02
     (7084, "0001193125-24-054362", "d33594dnt10k.htm", None),  # NT 10-K

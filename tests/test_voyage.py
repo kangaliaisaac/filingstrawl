@@ -98,23 +98,36 @@ def test_vectors_come_back_in_input_order_as_signed_bytes() -> None:
     assert vectors[0][:2] == bytes([0x80, 0x81])  # -128, -127 as two's complement
 
 
+def vectors_body(*rows: tuple[object, int]) -> bytes:
+    """An answer with these (embedding, index) rows."""
+    return json.dumps(
+        {"data": [{"embedding": e, "index": i} for e, i in rows]}
+    ).encode()
+
+
+GOOD = [1] * 512
+
+
 @pytest.mark.parametrize(
-    "body",
+    ("body", "expected"),
     [
-        b"not json",
-        b"[]",
-        b'{"data": [{"embedding": [1, 2], "index": 0}]}',  # too short
-        json.dumps(
-            {"data": [{"embedding": [300] * 512, "index": 0}]}
-        ).encode(),  # not int8
-        json.dumps({"data": [{"embedding": ["x"] * 512, "index": 0}]}).encode(),
-        b'{"data": []}',  # too few vectors
-        json.dumps({"data": [{"index": 0}]}).encode(),  # no embedding
+        (b"not json", 1),
+        (b"[]", 1),
+        (vectors_body(([1, 2], 0)), 1),  # too short
+        (vectors_body(([300] * 512, 0)), 1),  # not int8
+        (vectors_body((["x"] * 512, 0)), 1),
+        (vectors_body(([True] * 512, 0)), 1),  # a boolean is not an int8
+        (b'{"data": []}', 1),  # too few vectors
+        (vectors_body((GOOD, 0), (GOOD, 0)), 2),  # the same index twice
+        (vectors_body((GOOD, 3)), 1),  # an index outside 0..n-1
+        (json.dumps({"data": [{"index": 0}]}).encode(), 1),  # no embedding
     ],
 )
-def test_an_answer_that_is_not_the_vectors_asked_for_is_an_error(body: bytes) -> None:
+def test_an_answer_that_is_not_the_vectors_asked_for_is_an_error(
+    body: bytes, expected: int
+) -> None:
     with pytest.raises(EmbeddingError, match="Voyage"):
-        parse_response(body, 1)
+        parse_response(body, expected)
 
 
 def test_a_failed_call_names_the_status_and_voyages_message_and_is_not_retried() -> (
@@ -145,11 +158,20 @@ def test_a_throttled_or_failed_call_is_retried_with_growing_waits(status: int) -
     assert clock.sleeps == [1.0, 2.0]
 
 
-def test_a_call_that_keeps_failing_gives_up_after_three_retries() -> None:
+def test_a_call_that_keeps_failing_waits_longer_each_time_and_then_gives_up() -> None:
     post = FakePost((503, b'{"detail": "overloaded"}'))
+    clock = FakeClock()
     with pytest.raises(EmbeddingError, match="answered 503: overloaded"):
+        embedder(post, clock).embed(["x"], "document")
+    assert clock.sleeps == [1, 2, 4, 8, 16, 32, 60]
+    assert len(post.calls) == 8
+
+
+def test_a_refused_call_is_not_throttling_and_is_not_retried() -> None:
+    post = FakePost((403, b'{"detail": "forbidden"}'))
+    with pytest.raises(EmbeddingError, match="answered 403"):
         embedder(post).embed(["x"], "document")
-    assert len(post.calls) == 4
+    assert len(post.calls) == 1
 
 
 def test_the_identity_names_everything_that_makes_vectors_comparable() -> None:
@@ -168,7 +190,7 @@ def test_tokens_are_estimated_high_so_the_ceiling_errs_on_the_side_of_stopping()
     None
 ):
     voyage = embedder(FakePost())
-    assert voyage.count_tokens(["a", "abcd", "abcde"]) == 1 + 1 + 2
+    assert voyage.count_tokens(["a", "abc", "abcd"]) == 1 + 1 + 2  # three a token
     assert voyage.count_tokens([]) == 0
 
 

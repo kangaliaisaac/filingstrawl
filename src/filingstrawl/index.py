@@ -7,7 +7,9 @@ old index or the new one, and a build that fails leaves the old one in place.
 
 import hashlib
 import json
+import re
 import shutil
+import tempfile
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -25,12 +27,18 @@ from filingstrawl.embed import (
 from filingstrawl.inverted import InvertedIndex, build_inverted
 from filingstrawl.sections import find_sections
 from filingstrawl.text import EXTRACTOR_VERSION, extract_text
-from filingstrawl.vectors import EMPTY, VectorStore, fill_missing, keep_only
+from filingstrawl.vectors import (
+    EMPTY,
+    PendingVectors,
+    VectorStore,
+    fill_missing,
+    keep_only,
+)
 
 SCHEMA_VERSION = 1
 CURRENT = "CURRENT"
-BUILD = "build-"
-KEPT_BUILDS = 2  # the new one and the one before it
+BUILD = re.compile(r"build-(\d{6})")  # a finished build directory
+SCRATCH = re.compile(r"\.build-.*\.part")  # one that is being written, or was cut off
 
 
 class MissingDocumentError(RuntimeError):
@@ -202,17 +210,37 @@ def _documents(
     return [d for d, _ in taken], sum(reused for _, reused in taken)
 
 
+def _previous(root: Path) -> tuple[Index | None, VectorStore]:
+    """The live index and its vectors; whatever cannot be read counts as not there.
+
+    The previous build is only a cache of work already done, so a build that cannot
+    read it (an older layout, a cut-off file) starts again. Its vectors are read on
+    their own, because those cost money to compute.
+    """
+    directory = _current(root)
+    if directory is None or not directory.is_dir():
+        return None, EMPTY
+    try:
+        store = vectors.load(directory)
+    except OSError, KeyError, ValueError, TypeError:
+        store = EMPTY
+    try:
+        return load_index(root), store
+    except OSError, KeyError, ValueError, TypeError:
+        return None, store
+
+
 def _vectors_for(
     chunks: list[Chunk],
-    previous: Index | None,
+    start: VectorStore,
     embedder: Embedder | None,
     max_tokens: int,
+    pending: PendingVectors,
 ) -> VectorStore:
     """The vectors for these chunks: filled in when there is an embedder, else kept."""
-    start = previous.vectors if previous else EMPTY
     if embedder:
         texts = {c.fingerprint: c.text for c in chunks}
-        return fill_missing(start, texts, embedder, max_tokens)
+        return fill_missing(start, texts, embedder, max_tokens, pending)
     return keep_only(start, {c.fingerprint for c in chunks})
 
 
@@ -229,7 +257,7 @@ def _listed(document: _Document, store: VectorStore) -> ManifestDocument:
 
 
 def _write(directory: Path, index: Index) -> None:
-    directory.mkdir(parents=True)
+    directory.mkdir(parents=True, exist_ok=True)
     (directory / "manifest.json").write_text(_manifest_to_json(index.manifest))
     (directory / "filings.json").write_text(
         json.dumps([filing_to_json(f) for f in index.filings.values()], indent=1)
@@ -247,13 +275,16 @@ def _write(directory: Path, index: Index) -> None:
 
 
 def _next_name(root: Path) -> str:
-    numbers = [int(p.name[len(BUILD) :]) for p in root.glob(f"{BUILD}[0-9]*")]
-    return f"{BUILD}{max(numbers, default=0) + 1:06d}"
+    found = [BUILD.fullmatch(p.name) for p in root.iterdir()] if root.is_dir() else []
+    numbers = [int(match.group(1)) for match in found if match]
+    return f"build-{max(numbers, default=0) + 1:06d}"
 
 
 def _prune(root: Path, keep: set[str]) -> None:
-    for path in [*root.glob(f"{BUILD}*"), *root.glob(f".{BUILD}*")]:
-        if path.is_dir() and path.name not in keep:
+    """Remove old builds and cut-off scratch directories, and nothing else."""
+    for path in root.iterdir():
+        ours = BUILD.fullmatch(path.name) or SCRATCH.fullmatch(path.name)
+        if path.is_dir() and ours and path.name not in keep:
             shutil.rmtree(path, ignore_errors=True)
 
 
@@ -269,10 +300,11 @@ def build_index(
     With an embedder, chunks without a vector get one (never past `max_tokens`);
     without one, the vectors of unchanged text are kept.
     """
-    previous = load_index(root)
+    previous, start = _previous(root)
     documents, reused = _documents(records, cache, previous)
     chunks = [c for d in documents for c in d.chunks]
-    store = _vectors_for(chunks, previous, embedder, max_tokens)
+    pending = PendingVectors(root)
+    store = _vectors_for(chunks, start, embedder, max_tokens, pending)
     manifest = Manifest(
         schema_version=SCHEMA_VERSION,
         extractor_version=EXTRACTOR_VERSION,
@@ -281,6 +313,7 @@ def build_index(
         dedup_version=None,
         documents=tuple(_listed(d, store) for d in documents),
     )
+    root.mkdir(parents=True, exist_ok=True)
     name = _next_name(root)
     index = Index(
         root / name,
@@ -291,7 +324,7 @@ def build_index(
         build_inverted([c.text for c in chunks]),
         store,
     )
-    scratch = root / f".{name}.part"
+    scratch = Path(tempfile.mkdtemp(dir=root, prefix=".build-", suffix=".part"))
     try:
         _write(scratch, index)
         scratch.rename(index.directory)
@@ -299,7 +332,7 @@ def build_index(
         shutil.rmtree(scratch, ignore_errors=True)  # nothing left if it was renamed
     live = _current(root)
     write_atomically(root / CURRENT, name.encode())
+    pending.clear()
     _prune(root, {name, *([live.name] if live else [])})
-    same = previous and previous.vectors.identity == store.identity
-    known = set(previous.vectors.vectors) if previous and same else set()
+    known = set(start.vectors) if start.identity == store.identity else set()
     return BuildReport(index, reused, len(set(store.vectors) - known))

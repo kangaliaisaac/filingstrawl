@@ -299,3 +299,105 @@ def test_a_build_that_fails_while_writing_leaves_the_old_index_and_no_debris(
     assert (tmp_path / "CURRENT").read_text() == "build-000001"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["CURRENT", "build-000001"]
     assert load_index(tmp_path) is not None
+
+
+def test_pruning_and_numbering_touch_only_this_tools_directories(
+    tmp_path: Path, world: World
+) -> None:
+    for name in ("build-scripts", "build-1.bak", "notes", ".build-keep"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "mine.txt").write_text("not the index's")
+
+    for _ in range(3):
+        build_index(tmp_path, world.records, world.cache)
+
+    assert (tmp_path / "CURRENT").read_text() == "build-000003"
+    assert (tmp_path / "build-scripts" / "mine.txt").exists()
+    assert (tmp_path / "build-1.bak" / "mine.txt").exists()
+    assert (tmp_path / "notes" / "mine.txt").exists()
+    assert (tmp_path / ".build-keep" / "mine.txt").exists()
+    assert not (tmp_path / "build-000001").exists()
+
+
+def test_a_build_cut_off_while_writing_does_not_trouble_the_next(
+    tmp_path: Path, world: World
+) -> None:
+    build_index(tmp_path, world.records, world.cache)
+    cut_off = tmp_path / ".build-000002.part"  # what a killed build leaves behind
+    (cut_off / "text" / "0000007084-24-000099").mkdir(parents=True)
+    (cut_off / "text" / "0000007084-24-000099" / "stale.htm.txt").write_text("stale")
+    (cut_off / "manifest.json").write_text("{")
+
+    report = build_index(tmp_path, world.records, world.cache)
+
+    assert not list((tmp_path / "build-000002").rglob("stale*"))  # nothing of it got in
+
+    assert (tmp_path / "CURRENT").read_text() == "build-000002"
+    assert report.reused == 3
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "CURRENT",
+        "build-000001",
+        "build-000002",
+    ]
+
+
+def test_a_previous_build_that_cannot_be_read_is_just_built_again(
+    tmp_path: Path, world: World
+) -> None:
+    build_index(tmp_path, world.records, world.cache, FakeEmbedder())
+    (tmp_path / "build-000001" / "manifest.json").write_text("{not json")
+    embedder = FakeEmbedder()
+
+    report = build_index(tmp_path, world.records, world.cache, embedder)
+
+    assert report.reused == 0  # nothing could be taken from it
+    assert embedder.calls == []  # but the paid vectors were still found
+    assert all(d.has_vectors for d in report.index.manifest.documents)
+
+
+def test_a_current_that_names_a_missing_build_is_built_over(
+    tmp_path: Path, world: World
+) -> None:
+    (tmp_path / "CURRENT").write_text("build-000009")
+    report = build_index(tmp_path, world.records, world.cache)
+    assert (tmp_path / "CURRENT").read_text() == "build-000001"
+    assert report.reused == 0
+
+
+def test_vectors_paid_for_before_a_failure_are_not_paid_for_again(
+    tmp_path: Path, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("filingstrawl.vectors.BATCH", 1)
+    failing = FakeEmbedder(fail_on_call=3)
+    with pytest.raises(EmbeddingError, match="down"):
+        build_index(tmp_path, world.records, world.cache, failing)
+    assert len(failing.embedded) == 3  # two answered, the third call failed
+    assert not (tmp_path / "CURRENT").exists()
+
+    healthy = FakeEmbedder()
+    report = build_index(tmp_path, world.records, world.cache, healthy)
+
+    every_text = {c.fingerprint: c.text for c in report.index.chunks}
+    assert len(healthy.embedded) == len(every_text) - 2  # only what was still missing
+    assert set(failing.embedded[:2]).isdisjoint(healthy.embedded)
+    assert all(d.has_vectors for d in report.index.manifest.documents)
+    assert not (tmp_path / "pending-vectors.bin").exists()  # cleared once it is built
+    assert not (tmp_path / "pending-vectors.jsonl").exists()
+
+
+def test_pending_vectors_of_another_embedding_version_are_not_reused(
+    tmp_path: Path, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("filingstrawl.vectors.BATCH", 1)
+    with pytest.raises(EmbeddingError):
+        build_index(
+            tmp_path,
+            world.records,
+            world.cache,
+            FakeEmbedder(version="1", fail_on_call=3),
+        )
+
+    second = FakeEmbedder(version="2")
+    report = build_index(tmp_path, world.records, world.cache, second)
+
+    assert len(second.embedded) == len({c.fingerprint for c in report.index.chunks})

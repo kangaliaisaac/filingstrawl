@@ -301,12 +301,26 @@ def test_index_builds_from_what_was_fetched_without_the_network(tmp_path: Path) 
     assert out.startswith("indexed 1 documents (1 reused), ")
 
 
-def test_index_with_nothing_fetched_builds_an_empty_index(tmp_path: Path) -> None:
+def test_index_with_nothing_fetched_says_so_and_changes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     status, out = run_index(tmp_path)
-    assert (status, out) == (
-        0,
-        "indexed 0 documents (0 reused), 0 chunks, vectors for 0 documents\n",
-    )
+
+    assert (status, out) == (1, "")
+    assert "run fetch first" in capsys.readouterr().err
+    assert not (tmp_path / "index").exists()
+
+
+def test_a_corrupt_filing_log_stops_fetch_and_index_with_a_message(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "filings.json").write_text("garbage")
+
+    assert fetch(tmp_path, transport())[0] == 1
+    assert run_index(tmp_path)[0] == 1
+
+    err = capsys.readouterr().err
+    assert err.count("delete it and run fetch") == 2
 
 
 def test_the_token_ceiling_must_be_a_positive_number(tmp_path: Path) -> None:

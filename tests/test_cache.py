@@ -3,7 +3,13 @@ from pathlib import Path
 import pytest
 from fakes import recorded_filing
 
-from filingstrawl.cache import DiskCache, FilingLog, FilingRecord, UnsafeNameError
+from filingstrawl.cache import (
+    CorruptFilingLogError,
+    DiskCache,
+    FilingLog,
+    FilingRecord,
+    UnsafeNameError,
+)
 
 ACCESSION = "0000093410-25-000130"
 
@@ -97,3 +103,12 @@ def test_the_fetched_filings_are_listed_in_order_and_a_filing_is_recorded_once(
         FilingRecord(amended, ("adm-20231231.htm",)),
     ]
     assert not list(tmp_path.glob("*.part"))
+
+
+@pytest.mark.parametrize("content", ["not json", "{}", '[{"cik": 1}]', "[1]"])
+def test_a_filing_log_that_cannot_be_read_says_how_to_rebuild_it(
+    tmp_path: Path, content: str
+) -> None:
+    (tmp_path / "filings.json").write_text(content)
+    with pytest.raises(CorruptFilingLogError, match="delete it and run fetch"):
+        FilingLog(tmp_path).records()
