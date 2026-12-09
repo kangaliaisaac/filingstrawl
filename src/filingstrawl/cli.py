@@ -143,7 +143,6 @@ def _index(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) ->
         EmbeddingError,
         MissingDocumentError,
         BuildInProgressError,
-        OSError,
     ) as error:
         _report(str(error))
         return 1

@@ -1,4 +1,6 @@
+import errno
 import fcntl
+import os
 from datetime import date
 from pathlib import Path
 
@@ -461,6 +463,18 @@ def test_a_lock_left_by_a_dead_build_does_not_block_the_next(
     assert build_index(tmp_path, world.records, world.cache).index.chunks
 
 
+def test_a_folder_that_cannot_be_locked_is_named_in_the_error(
+    tmp_path: Path, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unsupported(*_: object) -> None:
+        raise OSError(errno.ENOTSUP, "Operation not supported")
+
+    monkeypatch.setattr("fcntl.flock", unsupported)
+    with pytest.raises(OSError, match=r"cannot lock .*local disk"):
+        build_index(tmp_path, world.records, world.cache)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file permissions")
 def test_a_previous_build_that_cannot_be_opened_is_an_error_not_a_silent_rebuild(
     tmp_path: Path, world: World
 ) -> None:

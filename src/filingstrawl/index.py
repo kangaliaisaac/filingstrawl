@@ -108,6 +108,9 @@ def _one_build_at_a_time(root: Path) -> Iterator[None]:
         except BlockingIOError as error:
             msg = f"another build is running in {root}; wait for it to finish"
             raise BuildInProgressError(msg) from error
+        except OSError as error:
+            msg = f"cannot lock {root} ({error}); use an index folder on a local disk"
+            raise OSError(msg) from error
         yield
 
 

@@ -1,6 +1,7 @@
 import fcntl
 import io
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -342,6 +343,7 @@ def test_index_says_when_a_fetched_document_is_gone_from_the_cache(
     assert "not in the document cache; fetch it again" in capsys.readouterr().err
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file permissions")
 def test_a_cache_folder_that_cannot_be_written_is_reported_not_a_traceback(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

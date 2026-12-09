@@ -18,11 +18,10 @@ MAX_HEADING_WORDS = 25
 # same but are not repeated later, so they stay headings.
 MIN_CONTENTS_RUN = 3
 MAX_WORDS_BETWEEN = 40
-# A run this long with no more text than a page number between its headings is a
-# contents list (or a cross-reference index) whatever follows it: real items have at
-# least a sentence between them.
-DENSE_RUN = 5
-MAX_ROW_WORDS = 3
+# Between the headings of a contents list (or a cross-reference index) there is
+# nothing but page references and part names; real items have text between them, even
+# if it is only "None." So such a run is a contents list whatever follows it.
+PAGE_REFERENCE = re.compile(r"(?:[a-z]{1,2}-)?[\divxlc]+|part\s+[ivx]+", re.IGNORECASE)
 HEADING = re.compile(
     r"item\s+(?P<number>\d\.\d{2}|\d{1,2}[a-c]?)(?![0-9a-z])", re.IGNORECASE
 )
@@ -61,8 +60,11 @@ def _runs(blocks: list[Block], candidates: list[int]) -> list[list[int]]:
 
 
 def _is_dense(blocks: list[Block], run: list[int]) -> bool:
-    gaps = (sum(b.words for b in blocks[a + 1 : b]) for a, b in itertools.pairwise(run))
-    return len(run) >= DENSE_RUN and all(gap <= MAX_ROW_WORDS for gap in gaps)
+    """Headings with only page references between them, at least MIN_CONTENTS_RUN."""
+    between = (blocks[i] for a, b in itertools.pairwise(run) for i in range(a + 1, b))
+    return len(run) >= MIN_CONTENTS_RUN and all(
+        PAGE_REFERENCE.fullmatch(block.text.strip()) for block in between
+    )
 
 
 def _heading_blocks(blocks: list[Block]) -> list[int]:

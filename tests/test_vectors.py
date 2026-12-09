@@ -173,3 +173,56 @@ def test_a_line_that_points_past_the_bytes_is_ignored(tmp_path: Path) -> None:
     pending.append(identity, ["a"], [b"A" * 8])
     (tmp_path / "pending-vectors.bin").write_bytes(b"short")
     assert pending.load(identity) == {}
+
+
+def test_lines_left_without_their_bytes_never_point_into_new_bytes(
+    tmp_path: Path,
+) -> None:
+    identity = FakeEmbedder().identity("document")
+    pending = PendingVectors(tmp_path)
+    pending.append(identity, ["old1", "old2"], [b"1" * 8, b"2" * 8])
+    (tmp_path / "pending-vectors.bin").unlink()  # the bytes are gone, the lines remain
+
+    pending.append(identity, ["n1", "n2", "n3"], [b"A" * 8, b"B" * 8, b"C" * 8])
+
+    assert pending.load(identity) == {"n1": b"A" * 8, "n2": b"B" * 8, "n3": b"C" * 8}
+
+
+def test_clearing_removes_the_lines_before_the_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    identity = FakeEmbedder().identity("document")
+    pending = PendingVectors(tmp_path)
+    pending.append(identity, ["a"], [b"A" * 8])
+    removed: list[str] = []
+    real_unlink = Path.unlink
+
+    def recording(self: Path, missing_ok: bool = False) -> None:
+        removed.append(self.name)
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", recording)
+    pending.clear()
+    assert removed == ["pending-vectors.jsonl", "pending-vectors.bin"]
+
+
+def test_the_pending_files_are_read_once_per_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    identity = FakeEmbedder().identity("document")
+    pending = PendingVectors(tmp_path)
+    pending.append(identity, ["a"], [b"A" * 8])
+    reads: list[str] = []
+    real_read = Path.read_bytes
+
+    def counting(self: Path) -> bytes:
+        reads.append(self.name)
+        return real_read(self)
+
+    monkeypatch.setattr(Path, "read_bytes", counting)
+    pending.load(identity)
+    pending.load(identity)
+    assert reads.count("pending-vectors.bin") == 1
+
+    pending.append(identity, ["b"], [b"B" * 8])  # new bytes: read again
+    assert set(pending.load(identity)) == {"a", "b"}

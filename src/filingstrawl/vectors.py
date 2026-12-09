@@ -48,11 +48,16 @@ class PendingVectors:
     def __init__(self, directory: Path) -> None:
         self._blob = directory / "pending-vectors.bin"
         self._lines = directory / "pending-vectors.jsonl"
+        self._loaded: tuple[EmbeddingIdentity, dict[str, bytes]] | None = None
 
     def append(
         self, identity: EmbeddingIdentity, fingerprints: list[str], vectors: list[bytes]
     ) -> None:
         self._blob.parent.mkdir(parents=True, exist_ok=True)
+        self._loaded = None
+        if not self._blob.exists():
+            # Lines without their bytes would point into the new bytes: never keep them.
+            self._lines.unlink(missing_ok=True)
         start = self._blob.stat().st_size if self._blob.exists() else 0
         with self._blob.open("ab") as blob:
             blob.write(b"".join(vectors))
@@ -73,6 +78,8 @@ class PendingVectors:
 
     def load(self, identity: EmbeddingIdentity) -> dict[str, bytes]:
         """The pending vectors of this identity that are whole and where they say."""
+        if self._loaded and self._loaded[0] == identity:
+            return self._loaded[1]
         if not self._lines.is_file() or not self._blob.is_file():
             return {}
         blob, found = self._blob.read_bytes(), {}
@@ -89,11 +96,14 @@ class PendingVectors:
                 for i, fingerprint in enumerate(fingerprints):
                     start = offset + i * width
                     found[fingerprint] = blob[start : start + width]
+        self._loaded = (identity, found)
         return found
 
     def clear(self) -> None:
-        self._blob.unlink(missing_ok=True)
+        """Lines go first: bytes without lines are harmless, lines without bytes not."""
+        self._loaded = None
         self._lines.unlink(missing_ok=True)
+        self._blob.unlink(missing_ok=True)
 
 
 def _embed(

@@ -202,3 +202,49 @@ def test_short_real_items_stay_headings_even_when_an_index_repeats_them_later() 
         "Form 10-K index", *index,
     )  # fmt: skip
     assert labels(text)[-5:] == [f"Item {n}. Heading {n}" for n in late]
+
+
+def test_real_items_answered_none_stay_headings_however_many_follow_each_other() -> (
+    None
+):
+    # Part II of a small company's 10-Q: seven items in a row, most of them "None."
+    answers = [
+        ("1", "None."),
+        ("1A", "Not applicable."),
+        ("2", "None."),
+        ("3", "None."),
+        ("4", "Not applicable."),
+        ("5", "None."),
+        ("6", "Exhibits"),
+    ]
+    part_two = [b for n, a in answers for b in (f"Item {n}. Part two {n}", a)]
+    text = doc(*body(["1", "2", "3", "4"]), "PART II", *part_two)
+    assert labels(text, "10-Q")[-7:] == [f"Item {n}. Part two {n}" for n, _ in answers]
+
+
+def test_a_paragraph_style_cross_reference_index_is_not_sections() -> None:
+    rows = [
+        b
+        for n, p in [("1", "3"), ("2", "5"), ("3", "9"), ("4", "9")]
+        for b in (f"Item {n}. Part one {n}", p)
+    ]
+    rows += [
+        b
+        for n, p in [("1", "40"), ("1A", "41"), ("2", "42")]
+        for b in (f"Item {n}. Part two {n}", p)
+    ]
+    text = doc("Cover", *body(["1", "2", "3", "4"]), "Form 10-Q index", *rows)
+    assert labels(text, "10-Q") == [
+        DOCUMENT,
+        *(f"Item {n}. Heading {n}" for n in ["1", "2", "3", "4"]),
+    ]
+
+
+@pytest.mark.parametrize("page", ["3", "iv", "F-3", "xii", "PART II", "Part I"])
+def test_what_counts_as_a_page_reference_between_contents_rows(page: str) -> None:
+    rows = [b for n in ITEMS for b in (f"Item {n}. Heading {n}", page)]
+    text = doc("Cover", *rows, BODY, *body(ITEMS))
+    assert labels(text)[1] == "Item 1. Heading 1"
+    assert text[find_sections(text, "10-K", is_primary=True)[1].start :].startswith(
+        "Item 1. Heading 1\n\n" + BODY[:5]
+    )
