@@ -35,7 +35,7 @@ def urllib_post(url: str, headers: Mapping[str, str], body: bytes) -> tuple[int,
     request = urllib.request.Request(
         url, data=body, headers=dict(headers), method="POST"
     )
-    return send(request)
+    return send(request, follow=False)  # the key goes to Voyage and nowhere else
 
 
 def _detail(body: bytes) -> str:
@@ -88,7 +88,12 @@ class VoyageEmbedder:
         return sum(-(-len(text) // CHARS_PER_TOKEN) for text in texts)
 
     def request(self, texts: Sequence[str], input_type: InputType) -> bytes:
-        """The body of a successful answer; throttled or failed calls are retried."""
+        """The body of a successful answer; throttled or failed calls are retried.
+
+        A call that timed out after Voyage accepted it is sent again and may be billed
+        twice, and these retries are not counted against the token ceiling; both are
+        bounded by the retry waits and cost next to nothing at Voyage's prices.
+        """
         payload = json.dumps(
             {
                 "input": list(texts),

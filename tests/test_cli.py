@@ -459,3 +459,26 @@ def test_search_reports_an_index_embedded_by_another_model(
     status, out = run_search(tmp_path / "idx", "restated")
     assert (status, out) == (1, "")
     assert "the index was embedded with" in capsys.readouterr().err
+
+
+def test_index_says_when_it_has_no_vectors_because_there_is_no_key(
+    tmp_path: Path,
+) -> None:
+    fetch(tmp_path, transport())
+    out = run_index(tmp_path)[1]
+    assert (
+        out.splitlines()[-1]
+        == "no vectors: VOYAGE_API_KEY is not set, so search uses keywords only"
+    )
+
+
+def test_index_with_an_embedder_does_not_say_there_are_no_vectors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fetch(tmp_path, transport())
+    monkeypatch.setattr(
+        "filingstrawl.cli.embedder_from_env", lambda _environ: FakeEmbedder()
+    )
+    out = run_index(tmp_path)[1]
+    assert "no vectors" not in out
+    assert "vectors for 1 documents" in out

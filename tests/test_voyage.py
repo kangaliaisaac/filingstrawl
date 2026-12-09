@@ -1,4 +1,6 @@
+import http.server
 import json
+import threading
 from array import array
 from collections.abc import Mapping
 
@@ -220,35 +222,66 @@ def test_the_key_comes_from_the_environment_and_without_one_there_is_no_embedder
     assert isinstance(embedder_from_env({"VOYAGE_API_KEY": KEY}), VoyageEmbedder)
 
 
-def test_the_real_post_sends_a_post_with_the_key_and_the_body(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen = {}
+class Local:
+    """A small HTTP server on this machine that records what it was sent."""
 
-    class Answer:
-        status = 200
-        headers: Mapping[str, str] = {}
+    def __init__(self) -> None:
+        self.seen: list[tuple[str, str, bytes, str | None]] = []
+        local = self
 
-        def __enter__(self) -> Answer:
-            return self
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                local.seen.append(
+                    (self.command, self.path, body, self.headers.get("Authorization"))
+                )
+                if self.path == "/moved":
+                    self.send_response(302)
+                    self.send_header("Location", "/elsewhere")
+                    self.end_headers()
+                else:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"ok")
 
-        def __exit__(self, *_: object) -> None:
-            return None
+            def log_message(self, *_args: object) -> None:
+                return None
 
-        def read(self) -> bytes:
-            return b"ok"
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 
-    def urlopen(request: object, **_: object) -> Answer:
-        seen["request"] = request
-        return Answer()
+    def __enter__(self) -> Local:
+        self.thread.start()
+        return self
 
-    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    def __exit__(self, *_: object) -> None:
+        self.server.shutdown()
+        self.server.server_close()
 
-    assert urllib_post(URL, {"Authorization": "Bearer k"}, b"{}") == (200, b"ok")
-    request = seen["request"]
-    assert request.get_method() == "POST"  # type: ignore[attr-defined]
-    assert request.data == b"{}"  # type: ignore[attr-defined]
-    assert request.get_header("Authorization") == "Bearer k"  # type: ignore[attr-defined]
+    def url(self, path: str) -> str:
+        return f"http://127.0.0.1:{self.server.server_address[1]}{path}"
+
+
+def test_the_real_post_sends_a_post_with_the_key_and_the_body() -> None:
+    with Local() as local:
+        answer = urllib_post(
+            local.url("/v1/embeddings"), {"Authorization": "Bearer k"}, b"{}"
+        )
+
+    assert answer == (200, b"ok")
+    assert local.seen == [("POST", "/v1/embeddings", b"{}", "Bearer k")]
+
+
+def test_a_redirect_is_an_answer_and_is_not_followed_with_the_key() -> None:
+    with Local() as local:
+        status, _ = urllib_post(
+            local.url("/moved"), {"Authorization": "Bearer k"}, b"{}"
+        )
+
+    assert status == 302
+    assert [path for _, path, _, _ in local.seen] == [
+        "/moved"
+    ]  # /elsewhere never asked
 
 
 RECORDED = FIXTURES / "voyage_response.json"

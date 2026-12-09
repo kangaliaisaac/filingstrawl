@@ -130,7 +130,15 @@ class Fetcher:
         return self._transport(url, self._headers)
 
 
-def send(request: urllib.request.Request) -> tuple[int, bytes]:
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is an answer, not something to follow: a bearer token must not be
+    carried to another address."""
+
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+        return None
+
+
+def send(request: urllib.request.Request, *, follow: bool = True) -> tuple[int, bytes]:
     """The real network: HTTP errors come back as statuses (with their body), gzip is
     undone.
 
@@ -138,7 +146,12 @@ def send(request: urllib.request.Request) -> tuple[int, bytes]:
     a corrupt gzip body) becomes NETWORK_ERROR, so that it is retried.
     """
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        opener = (
+            urllib.request.urlopen
+            if follow
+            else urllib.request.build_opener(_NoRedirect).open
+        )
+        with opener(request, timeout=TIMEOUT) as response:
             body = response.read()
             if response.headers.get("Content-Encoding") == "gzip":
                 body = gzip.decompress(body)

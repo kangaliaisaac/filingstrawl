@@ -149,10 +149,9 @@ def _index(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) ->
         listed = args.cache_dir / "filings.json"
         _report(f"no fetched filings are recorded in {listed}; run fetch first")
         return 1
+    embedder = embedder_from_env(environ)
     try:
-        report = build_index(
-            root, records, cache, embedder_from_env(environ), args.max_tokens
-        )
+        report = build_index(root, records, cache, embedder, args.max_tokens)
     except (
         TokenCeilingError,
         EmbeddingError,
@@ -167,6 +166,10 @@ def _index(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) ->
         f"indexed {len(documents)} documents ({report.reused} reused), "
         f"{len(report.index.chunks)} chunks, vectors for {with_vectors} documents\n"
     )
+    if embedder is None and not with_vectors:
+        out.write(
+            "no vectors: VOYAGE_API_KEY is not set, so search uses keywords only\n"
+        )
     return 0
 
 
