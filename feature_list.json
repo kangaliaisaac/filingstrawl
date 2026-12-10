@@ -109,7 +109,7 @@
     "title": "BM25 ranker",
     "spec": "5 Ranking",
     "acceptance": "scores match a hand-computed example with `k1 = 1.2`, `b = 0.75` and a lowercased letters-and-digits tokeniser; IDF is never negative, so a matching chunk always scores above 0; a chunk with score 0 gets no rank; the scorer reports its `dev` scores; filters apply before ranking",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f15",
