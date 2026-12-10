@@ -1,19 +1,22 @@
 """The committed snapshot and the real question set: the eval's checks that need no
-network and no key. They run once evals/snapshot/ exists (evals/build_snapshot.py)."""
+network and no key. A missing snapshot fails them (evals/build_snapshot.py makes it)."""
 
+import json
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 
-from filingstrawl.scoring import UNANSWERABLE, load_questions, locate_evidence
+from filingstrawl.scoring import (
+    UNANSWERABLE,
+    load_questions,
+    locate_evidence,
+    mean_metrics,
+)
 from filingstrawl.snapshot import evaluate_snapshot, load_snapshot
 
 EVALS = Path(__file__).parent.parent / "evals"
 SNAPSHOT = EVALS / "snapshot"
-
-pytestmark = pytest.mark.skipif(
-    not SNAPSHOT.exists(), reason="no snapshot yet: run evals/build_snapshot.py"
-)
 
 
 def test_the_snapshot_loads_with_a_vector_for_every_chunk_and_every_question() -> None:
@@ -47,4 +50,10 @@ def test_the_dev_and_test_questions_score_with_perfect_citations(
         q.id for q in questions if q.category == UNANSWERABLE
     )
     assert all(s.metrics.citation_correctness == 1.0 for s in scores)
-    assert all(0.0 <= s.metrics.recall_10 <= 1.0 for s in scores)
+    recorded = json.loads((EVALS / "scores.json").read_text())
+    name = "fused" if embeddings else "bm25"
+    for split in ("dev", "test"):
+        mine = [s for s in scores if s.split == split]
+        assert asdict(mean_metrics(mine)) == pytest.approx(
+            recorded[name][split]["overall"]
+        ), "evals/scores.json is stale: run evals/score.py"

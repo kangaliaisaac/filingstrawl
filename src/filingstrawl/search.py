@@ -11,7 +11,6 @@ from filingstrawl.embed import Embedder, EmbeddingError
 from filingstrawl.index import Index
 from filingstrawl.rank import Cosine, bm25, fuse, top_k
 from filingstrawl.scoring import Shown
-from filingstrawl.text import EXTRACTOR_VERSION
 
 BM25 = "bm25"
 EMBEDDINGS = "embeddings"
@@ -121,7 +120,7 @@ class Searcher:
             section=chunk.section,
             start=chunk.start,
             end=chunk.end,
-            extractor_version=EXTRACTOR_VERSION,
+            extractor_version=self._index.manifest.extractor_version,
         )
 
     def _candidates(self, filters: SearchFilters | None) -> list[int]:

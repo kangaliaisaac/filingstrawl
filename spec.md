@@ -161,9 +161,9 @@ A chunk of the quote's document **holds** the quote when its span covers at leas
 | Metric | Definition |
 | --- | --- |
 | recall@k, k = 5 and 10 | share of a question's evidence quotes held by the top k hits |
-| precision@5 | share of the top 5 hits that are relevant |
+| precision@5 | relevant hits among the top 5, over 5 (a ranker that returns fewer than 5 is not rewarded for it) |
 | MRR | 1 / rank of the first relevant hit |
-| citation correctness | share of hits whose text is exactly the cited span: must be 1.0 |
+| citation correctness | share of hits whose text is exactly the cited span: must be 1.0 (1.0 when there are no hits; recall catches that) |
 | duplicate rate@10 | share of the top 10 that duplicate a higher hit, reported with collapsing off and on |
 
 Scores are means over questions, also given per category. Unanswerable questions are left out of the retrieval scores and test the agent.

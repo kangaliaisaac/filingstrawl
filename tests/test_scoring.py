@@ -156,12 +156,14 @@ def test_recall_counts_only_what_the_top_k_hold() -> None:
 def test_a_question_with_no_relevant_hit_scores_zero_and_no_hits_scores_zero() -> None:
     assert score_question([span(50, 69)], [shown(0, 40)], TEXTS).mrr == 0.0
     nothing = score_question([span(50, 69)], [], TEXTS)
-    assert nothing == Metrics(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    assert nothing == Metrics(
+        0.0, 0.0, 0.0, 0.0, 1.0, 0.0
+    )  # no hit is no wrong citation
 
 
-def test_precision_is_over_the_hits_returned_when_there_are_fewer_than_five() -> None:
+def test_precision_is_over_five_even_when_fewer_hits_come_back() -> None:
     metrics = score_question([span(50, 69)], [shown(45, 75), shown(0, 40)], TEXTS)
-    assert metrics.precision_5 == 0.5
+    assert metrics.precision_5 == 1 / 5
 
 
 def test_citation_correctness_catches_a_passage_that_is_not_its_span() -> None:

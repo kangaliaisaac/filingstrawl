@@ -205,6 +205,13 @@ def test_a_hit_carries_an_exact_citation() -> None:
     assert hit.shown().text == text[c.start : c.end]
 
 
+def test_the_citation_names_the_extractor_that_made_the_index_not_the_code() -> None:
+    index = corpus(TEXTS)
+    old = replace(index, manifest=replace(index.manifest, extractor_version="0"))
+    (hit,) = Searcher(old).search("investigation", 1).hits
+    assert hit.citation.extractor_version == "0"
+
+
 def test_a_passage_is_found_by_its_id_with_its_citation() -> None:
     searcher = Searcher(corpus(TEXTS))
     (hit,) = searcher.search("investigation", 1).hits

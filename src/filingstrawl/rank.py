@@ -33,7 +33,7 @@ def bm25(
     average = sum(lengths) / len(chunks) or 1.0
     allowed = set(candidates)
     scores: dict[int, float] = {}
-    for word in set(tokenize(query)):
+    for word in sorted(set(tokenize(query))):
         postings = index.inverted.postings.get(word, {})
         idf = math.log(1 + (len(chunks) - len(postings) + 0.5) / (len(postings) + 0.5))
         for position, count in postings.items():

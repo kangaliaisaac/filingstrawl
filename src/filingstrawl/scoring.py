@@ -197,9 +197,9 @@ def score_question(
     return Metrics(
         recall_5=_recall(top_five, spans),
         recall_10=_recall(top_ten, spans),
-        precision_5=_share(sum(relevant[:5]), len(top_five)),
+        precision_5=sum(relevant[:5]) / 5,
         mrr=1 / first if first else 0.0,
-        citation_correctness=_share(exact, len(hits)),
+        citation_correctness=exact / len(hits) if hits else 1.0,
         duplicate_rate_10=_share(duplicates, len(top_ten)),
     )
 
