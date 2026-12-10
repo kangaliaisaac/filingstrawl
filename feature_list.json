@@ -101,7 +101,7 @@
     "title": "Frozen snapshot and committed vectors",
     "spec": "8 In CI",
     "acceptance": "generated once from the fetched corpus and an embedding key (through the real adapter), by a build under the token ceiling, then committed, with vectors for the snapshot's chunks and for the `dev` and `test` questions; every evidence quote in `evals/questions.jsonl` (57 today) is found exactly once in the snapshot's canonical text, checked before the first ranker is built; the eval runs with no network or key, and the `dev` scores are repeatable; a missing vector or a changed `extractor_version` fails the build",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f14",
@@ -125,7 +125,7 @@
     "title": "Reciprocal rank fusion and top-k",
     "spec": "5 Ranking",
     "acceptance": "fusion with constant 60 matches a worked example; the chunk-level heap returns the same list on every run; ties break by chunk id; the `dev` scores for BM25 alone and for BM25 with embeddings are recorded, to decide whether embeddings stay in",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f17",
