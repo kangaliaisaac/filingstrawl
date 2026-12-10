@@ -1,0 +1,242 @@
+{
+ "schema_version": 1,
+ "extractor_version": "1",
+ "chunker_version": "1",
+ "documents": [
+  {
+   "accession": "0000007084-24-000009",
+   "name": "adm-20231231.htm",
+   "sha256": "e440b3fd6b7f735a7e1bf602a33be53e376b21826458f067fca96b1c4d5b7be9"
+  },
+  {
+   "accession": "0000007084-24-000034",
+   "name": "adm-20241104.htm",
+   "sha256": "1f7909059bdf7ccc2d77d3f5844e226bd77f487e48baa1338d0859b9ddfc418e"
+  },
+  {
+   "accession": "0000007084-24-000051",
+   "name": "adm-20231231.htm",
+   "sha256": "fa228b70e76b9fe523570c97b83e0c420fb7f2fe76393db01d654fa1bd8ec3a4"
+  },
+  {
+   "accession": "0000007084-24-000052",
+   "name": "adm-20240331.htm",
+   "sha256": "5ae2200cb56130b6626d14069136d76f4cf3c28f023f0b53b92365794d397a0c"
+  },
+  {
+   "accession": "0000007084-24-000053",
+   "name": "adm-20240630.htm",
+   "sha256": "3d7a2af38704136ed7196711bbc6f5a589fe6f7e71031d4536e5305d555d8538"
+  },
+  {
+   "accession": "0000007084-25-000011",
+   "name": "adm-20241231.htm",
+   "sha256": "fbde5094778bdd2f70e9b5f9c44c598a6d7f3a04d4cf3b59e8fac73f4ef05adc"
+  },
+  {
+   "accession": "0000012927-24-000010",
+   "name": "ba-20231231.htm",
+   "sha256": "627ead081433c02d87ba3b1333db4e41bc0017db77e90a9b8e05d51d47770099"
+  },
+  {
+   "accession": "0000012927-25-000015",
+   "name": "ba-20241231.htm",
+   "sha256": "0bd447d00456c589b24006bbf8036a95b5088c34c8a39abab7ab03541a077e3e"
+  },
+  {
+   "accession": "0000078003-24-000039",
+   "name": "pfe-20231231.htm",
+   "sha256": "55780978cb681feddee9923a82e61156c777f9dc41b3c529659e850d1a5a235f"
+  },
+  {
+   "accession": "0000078003-24-000113",
+   "name": "pfe-20240522.htm",
+   "sha256": "03aa6aa1b8a9f2d3823096765c59cfd0264289cb6b78112c95182f0f7ed15b2a"
+  },
+  {
+   "accession": "0000078003-25-000054",
+   "name": "pfe-20241231.htm",
+   "sha256": "4de9f6d8e4ac86a1148f5e747d0e162cde6549dd6aa5916212b914d5637d3128"
+  },
+  {
+   "accession": "0000093410-25-000009",
+   "name": "cvx-20241231.htm",
+   "sha256": "400cb42240c326c643063c90f4b11450429d0913714678928ae88561cbabd80b"
+  },
+  {
+   "accession": "0000093410-25-000130",
+   "name": "cvx-20250728.htm",
+   "sha256": "3eeace933724c13b2ae6d8139b5cb089682c766de83b9ac190cb05c5f688dbc1"
+  },
+  {
+   "accession": "0000316709-25-000010",
+   "name": "schw-20241231.htm",
+   "sha256": "f6b7913731ba3c9ab1fb954addd32baf0bab333efe26af4167518ee0a52af88f"
+  },
+  {
+   "accession": "0000316709-25-000051",
+   "name": "schw-20250930.htm",
+   "sha256": "1451dc9f1d9c1ffaf7ccbe80b222f14fe4932e1fce96b2f5154761039924d290"
+  },
+  {
+   "accession": "0000753308-25-000011",
+   "name": "nee-20241231.htm",
+   "sha256": "d41422e40ece2a69192f03df34abca1d5893c841b26686d2b64eba32f9366a3e"
+  },
+  {
+   "accession": "0000794367-25-000156",
+   "name": "m-20250802.htm",
+   "sha256": "21aea85f5b4a04838644543e2d49d5651273e00a7dc690e3ba95e6c828015c60"
+  },
+  {
+   "accession": "0000794367-25-000165",
+   "name": "m-20251203xexx9911.htm",
+   "sha256": "55095c9dc4df29998756e1fc3df0c83f3bf07f09c9016395c2b247e6ac025406"
+  },
+  {
+   "accession": "0000794367-25-000165",
+   "name": "n-20251203.htm",
+   "sha256": "996521981b13cd9ae8737a2d0f02b6e0ddb541d250e9cbd607953043e293b147"
+  },
+  {
+   "accession": "0000950170-24-016384",
+   "name": "cc-20231117.htm",
+   "sha256": "d5410a6cc23b7bdc81e1de9e1f81db6d2d5fb5ba507f57fe0499532849106ef4"
+  },
+  {
+   "accession": "0000950170-24-132273",
+   "name": "cc-20241127.htm",
+   "sha256": "ae2b77a15c0b4b4b0e788dddba64757d6efce667c80f0f67ad4946a53c8731d3"
+  },
+  {
+   "accession": "0000950170-25-021272",
+   "name": "pld-20241231.htm",
+   "sha256": "ae683ebf5b5c3b406a4c32aa91d2c5fc793e9c35b966fde7c385b289ee51fe7d"
+  },
+  {
+   "accession": "0000950170-25-021787",
+   "name": "cc-20241231.htm",
+   "sha256": "34dba1a4b2fc26dc7bf1e217193ed55a580fcac03385954a33f1be8009427f99"
+  },
+  {
+   "accession": "0001104659-25-030590",
+   "name": "tm255761-3_def14a.htm",
+   "sha256": "b770bff53e2da89ea8c32474dd8f5109730bd524e4e064330bdeb224d9b7fb4d"
+  },
+  {
+   "accession": "0001193125-24-003343",
+   "name": "d505191d8ka.htm",
+   "sha256": "5f696c45b09c3797a3191238bd58278185f8ea1771244f0e54a596e8e64248d2"
+  },
+  {
+   "accession": "0001193125-24-051942",
+   "name": "d768418dnt10k.htm",
+   "sha256": "452879a1f09fcd4ba71b9865916e410d6978eac568ed0da7e73af628b30c8153"
+  },
+  {
+   "accession": "0001193125-24-054362",
+   "name": "d33594dnt10k.htm",
+   "sha256": "38d1b5e3e3646cddb8fd50dcffba01b6545a0791d3e15d49a003a3027ba61e2a"
+  },
+  {
+   "accession": "0001193125-24-070332",
+   "name": "d809954d8k.htm",
+   "sha256": "172306a1671a7c4b66de639a20e68a23f661e4338a5b0ed85165f7b24abec03a"
+  },
+  {
+   "accession": "0001193125-24-070332",
+   "name": "d809954dex991.htm",
+   "sha256": "ba9e492702613ab2d77264ebaf4a112286cb87cb76df9bfbdc2bec7c98bfa4ca"
+  },
+  {
+   "accession": "0001193125-24-256030",
+   "name": "d826408dnt10q.htm",
+   "sha256": "31231badf9be750bd49d639bad253c4a35cecdff86d313590990dbf3eb88481f"
+  },
+  {
+   "accession": "0001193125-25-076803",
+   "name": "d891532ddef14a.htm",
+   "sha256": "f5327f1ea6d25ead0ef023648d16c64a43e8b0fb77125d6e295d1de35f0ddd00"
+  },
+  {
+   "accession": "0001375365-24-000031",
+   "name": "smci-form12bx25nt10xkx2024.htm",
+   "sha256": "5b55becc3a64c8b113c404f295b83e67185c229258251d0405b5a976f9346d8e"
+  },
+  {
+   "accession": "0001375365-24-000036",
+   "name": "smci-20241024.htm",
+   "sha256": "ebb6a97d15dc3635add9c068414a186637c19fa497f3b274e42e4e8e66603a5d"
+  },
+  {
+   "accession": "0001375365-24-000039",
+   "name": "smci-form12bx25nt10xqx2024.htm",
+   "sha256": "d1a709fd3e96f643b31a978632636937cb3998d450fd5da1fa7d0b20fd88d635"
+  },
+  {
+   "accession": "0001375365-24-000040",
+   "name": "smci-20241118.htm",
+   "sha256": "ae940f3ca0ad1bf60bdf8dd4bb882e93b445025780111ca724c0f489690bd53d"
+  },
+  {
+   "accession": "0001375365-24-000040",
+   "name": "smci-complianceplanpressre.htm",
+   "sha256": "ba1aa3a7adb45dc9ffa99c35de2727905b68bec3b966df6fc789c540e758cc4a"
+  },
+  {
+   "accession": "0001375365-25-000002",
+   "name": "smci-form12bx25nt10xqx2024.htm",
+   "sha256": "f21b0e94e27c75b552bdd4fc4aa29740698e74e4006ef8370e0d72033810706d"
+  },
+  {
+   "accession": "0001375365-25-000004",
+   "name": "smci-20240630.htm",
+   "sha256": "86aa1653062c16d8298b5f19074f2a8de7dcfbc447238a46a9ae9545f56aabde"
+  },
+  {
+   "accession": "0001628280-24-006294",
+   "name": "reddits-1q423.htm",
+   "sha256": "878fbaf348e94a19d0fb2d4c952ee439a9f63fc72e3edbf8add32e435305f263"
+  },
+  {
+   "accession": "0001628280-24-007023",
+   "name": "m-20240227.htm",
+   "sha256": "49abccb0777b13afc00286baa5876e85c98cf6a36c49ba148e3f1e0062c8223e"
+  },
+  {
+   "accession": "0001628280-24-007023",
+   "name": "m-20240307xexx991.htm",
+   "sha256": "15318fafaff8fde1ee357683d75403b0152266af460c5a4a990160a1f613db26"
+  },
+  {
+   "accession": "0001628280-24-007023",
+   "name": "macysaboldnewchapterreleas.htm",
+   "sha256": "f36ddaf1fef904934d784f526691ea6fdda371a107f3a65732d7d793efb324c2"
+  },
+  {
+   "accession": "0001628280-24-010137",
+   "name": "reddit-sx1a1.htm",
+   "sha256": "fc00c44072192beea6e9cfa809c8eddaab495080219227e5bb6ce633c3455451"
+  },
+  {
+   "accession": "0001628280-24-012983",
+   "name": "reddit-8xka.htm",
+   "sha256": "81c9cef9e048d580ef510baa1c1c90de6b926233b41a8c51a3f3175451e030fa"
+  },
+  {
+   "accession": "0001628280-25-014315",
+   "name": "m-20250201.htm",
+   "sha256": "4f586efa9622855faaa504528298508ffdf63ae0252bcd3ca5da00618fad6cf5"
+  },
+  {
+   "accession": "0001628280-25-047023",
+   "name": "ba-20250930.htm",
+   "sha256": "0acccb33639d73c490c05b9f95baa547642621b6e620288a98f3c416fbac3e19"
+  },
+  {
+   "accession": "0001713445-25-000018",
+   "name": "rddt-20241231.htm",
+   "sha256": "fd5238c57e1bf448f5ef5eeb8224daba3df68ad3508ee62248cb726b154d4c03"
+  }
+ ]
+}

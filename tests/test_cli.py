@@ -5,10 +5,11 @@ import os
 from pathlib import Path
 
 import pytest
-from fakes import FakeClock, ScriptedTransport, fixture_bytes
+from fakes import FakeClock, FakeEmbedder, ScriptedTransport, World, fixture_bytes
 
 from filingstrawl.cache import FilingLog
 from filingstrawl.cli import run
+from filingstrawl.index import build_index
 
 AGENT = {"FILINGSTRAWL_USER_AGENT": "Test Reader reader@example.com"}
 SUBMISSIONS = "https://data.sec.gov/submissions/CIK0000093410.json"
@@ -370,3 +371,114 @@ def test_an_index_that_is_being_built_elsewhere_is_reported(
 
     assert status == 1
     assert "another build is running" in capsys.readouterr().err
+
+
+def searchable(tmp_path: Path) -> Path:
+    """An index of two small filings, built without any embedder."""
+    world = World()
+    build_index(tmp_path / "idx", world.records, world.cache)
+    return tmp_path / "idx"
+
+
+def run_search(
+    index_dir: Path, *args: str, environ: dict[str, str] | None = None
+) -> tuple[int, str]:
+    out = io.StringIO()
+    argv = ["search", *args, "--index-dir", str(index_dir)]
+    status = run(argv, environ or {}, ScriptedTransport({}), FakeClock(), out)
+    return status, out.getvalue()
+
+
+def test_search_prints_ranked_passages_with_citations_and_the_rankers(
+    tmp_path: Path,
+) -> None:
+    status, out = run_search(searchable(tmp_path), "restated", "--k", "2")
+
+    assert status == 0
+    lines = out.splitlines()
+    assert lines[0].startswith("1. [")
+    assert (
+        "ARCHER-DANIELS-MIDLAND CO, 8-K filed 2024-11-04, Item 4.02 Non-Reliance"
+        in lines[0]
+    )
+    assert lines[1].startswith("   0000007084-24-000002 main.htm, characters ")
+    assert (
+        lines[2]
+        .strip()
+        .startswith(
+            "https://www.sec.gov/Archives/edgar/data/7084/000000708424000002/main.htm"
+        )
+    )
+    assert "restated" in lines[3]
+    assert lines[-1] == "rankers: bm25"
+
+
+def test_search_filters_by_form_and_date_and_company(tmp_path: Path) -> None:
+    index_dir = searchable(tmp_path)
+    status, out = run_search(index_dir, "results", "--form", "10-K")
+    assert (status, out) == (0, "rankers: bm25\n")  # nothing is a 10-K
+    assert run_search(index_dir, "results", "--cik", "7084")[1].startswith("1. [")
+    assert run_search(index_dir, "results", "--cik", "1")[1] == "rankers: bm25\n"
+    assert (
+        run_search(index_dir, "results", "--from", "2025-01-01")[1] == "rankers: bm25\n"
+    )
+
+
+def test_search_without_an_index_says_to_build_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status, out = run_search(tmp_path / "nowhere", "anything")
+    assert (status, out) == (1, "")
+    assert "run `filingstrawl index` first" in capsys.readouterr().err
+
+
+def test_search_embeds_the_question_once_when_the_index_has_vectors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = World()
+    fake = FakeEmbedder()
+    build_index(tmp_path / "idx", world.records, world.cache, fake)
+    fake.calls.clear()
+    monkeypatch.setattr("filingstrawl.cli.embedder_from_env", lambda _environ: fake)
+
+    status, out = run_search(tmp_path / "idx", "restated")
+
+    assert status == 0
+    assert out.splitlines()[-1] == "rankers: bm25, embeddings"
+    assert fake.calls == [["restated"]]  # one call, one query
+
+
+def test_search_reports_an_index_embedded_by_another_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = World()
+    build_index(tmp_path / "idx", world.records, world.cache, FakeEmbedder(dimension=8))
+    monkeypatch.setattr(
+        "filingstrawl.cli.embedder_from_env", lambda _environ: FakeEmbedder(dimension=4)
+    )
+    status, out = run_search(tmp_path / "idx", "restated")
+    assert (status, out) == (1, "")
+    assert "the index was embedded with" in capsys.readouterr().err
+
+
+def test_index_says_when_it_has_no_vectors_because_there_is_no_key(
+    tmp_path: Path,
+) -> None:
+    fetch(tmp_path, transport())
+    out = run_index(tmp_path)[1]
+    assert (
+        out.splitlines()[-1]
+        == "no vectors: VOYAGE_API_KEY is not set, so search uses keywords only"
+    )
+
+
+def test_index_with_an_embedder_does_not_say_there_are_no_vectors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fetch(tmp_path, transport())
+    monkeypatch.setattr(
+        "filingstrawl.cli.embedder_from_env", lambda _environ: FakeEmbedder()
+    )
+    out = run_index(tmp_path)[1]
+    assert "no vectors" not in out
+    assert "vectors for 1 documents" in out

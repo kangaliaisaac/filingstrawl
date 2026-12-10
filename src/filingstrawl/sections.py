@@ -24,9 +24,10 @@ MAX_WORDS_BETWEEN = 40
 PAGE_REFERENCE = re.compile(
     r"\d{1,3}(?:\s*[-\u2013\u2014]\s*\d{1,3})?"
     r"|(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})"
-    r"|[a-z]-\d{1,3}"
-    r"|page\s+\d{1,3}"
-    r"|part\s+[ivx]+(?:\W.*)?",
+    r"|[a-z]-\d{1,3}(?:\s*[-\u2013\u2014]\s*[a-z]?-?\d{1,3})?"
+    r"|pages?\s+\d{1,3}(?:\s*[-\u2013\u2014]\s*\d{1,3})?"
+    r"|\S*\.{3,}\s*\d{1,3}"
+    r"|part\s+[ivx]+(?:\s*[-\u2013\u2014.:]\s*(?!item\b)[a-z][a-z ,&']{0,60})?",
     re.IGNORECASE,
 )
 HEADING = re.compile(

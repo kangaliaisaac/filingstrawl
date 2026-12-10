@@ -1,4 +1,4 @@
-"""The command line: `filingstrawl fetch` and `filingstrawl index`."""
+"""The command line: `filingstrawl fetch`, `index` and `search`."""
 
 import argparse
 import os
@@ -29,7 +29,13 @@ from filingstrawl.fetch import (
     urllib_transport,
     user_agent_from_env,
 )
-from filingstrawl.index import BuildInProgressError, MissingDocumentError, build_index
+from filingstrawl.index import (
+    BuildInProgressError,
+    MissingDocumentError,
+    build_index,
+    load_index,
+)
+from filingstrawl.search import Searcher, SearchFilters
 from filingstrawl.voyage import VoyageEmbedder, urllib_post
 
 
@@ -54,6 +60,15 @@ def _parser() -> argparse.ArgumentParser:
     index.add_argument("--cache-dir", type=Path, default=Path(".filingstrawl"))
     index.add_argument("--index-dir", type=Path, help="default: <cache-dir>/index")
     index.add_argument("--max-tokens", type=_positive, default=DEFAULT_MAX_TOKENS)
+    search = commands.add_parser("search", help="find passages in the index")
+    search.add_argument("question")
+    search.add_argument("--k", type=_positive, default=5)
+    search.add_argument("--cik", type=int, action="append")
+    search.add_argument("--form", action="append")
+    search.add_argument("--from", dest="start", type=date.fromisoformat)
+    search.add_argument("--to", dest="end", type=date.fromisoformat)
+    search.add_argument("--cache-dir", type=Path, default=Path(".filingstrawl"))
+    search.add_argument("--index-dir", type=Path, help="default: <cache-dir>/index")
     return parser
 
 
@@ -134,10 +149,9 @@ def _index(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) ->
         listed = args.cache_dir / "filings.json"
         _report(f"no fetched filings are recorded in {listed}; run fetch first")
         return 1
+    embedder = embedder_from_env(environ)
     try:
-        report = build_index(
-            root, records, cache, embedder_from_env(environ), args.max_tokens
-        )
+        report = build_index(root, records, cache, embedder, args.max_tokens)
     except (
         TokenCeilingError,
         EmbeddingError,
@@ -152,6 +166,39 @@ def _index(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) ->
         f"indexed {len(documents)} documents ({report.reused} reused), "
         f"{len(report.index.chunks)} chunks, vectors for {with_vectors} documents\n"
     )
+    if embedder is None and not with_vectors:
+        out.write(
+            "no vectors: VOYAGE_API_KEY is not set, so search uses keywords only\n"
+        )
+    return 0
+
+
+def _search(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) -> int:
+    root = args.index_dir or args.cache_dir / "index"
+    index = load_index(root)
+    if index is None:
+        _report(f"no index in {root}; run `filingstrawl index` first")
+        return 1
+    filters = SearchFilters(
+        ciks=frozenset(args.cik) if args.cik else None,
+        forms=frozenset(args.form) if args.form else None,
+        start=args.start,
+        end=args.end,
+    )
+    try:
+        result = Searcher(index, embedder_from_env(environ)).search(
+            args.question, args.k, filters
+        )
+    except EmbeddingError as error:
+        _report(str(error))
+        return 1
+    for rank, hit in enumerate(result.hits, start=1):
+        c = hit.citation
+        headline = f"{c.company}, {c.form} filed {c.filed}, {c.section}"
+        out.write(f"{rank}. [{hit.score:.4f}] {headline}\n")
+        out.write(f"   {c.accession} {c.document}, characters {c.start} to {c.end}\n")
+        out.write(f"   {c.url}\n   {' '.join(hit.chunk.text.split())[:300]}\n")
+    out.write(f"rankers: {', '.join(result.rankers)}\n")
     return 0
 
 
@@ -171,6 +218,8 @@ def run(
     try:
         if args.command == "index":
             return _index(args, environ, out)
+        if args.command == "search":
+            return _search(args, environ, out)
         return _fetch(args, environ, transport, clock, out)
     except (CorruptFilingLogError, OSError) as error:
         _report(str(error))

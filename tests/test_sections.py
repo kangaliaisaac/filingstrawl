@@ -255,6 +255,9 @@ def index_after_the_body(page: str) -> str:
         "xii",
         "F-3",
         "Page 3",
+        "Pages 12-14",
+        "F-1 - F-45",
+        "Business.....3",
         "3-4",
         "1\u201335",
         "PART II",
@@ -267,7 +270,18 @@ def test_what_counts_as_a_page_reference_between_index_rows(page: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "answer", ["None.", "Not applicable.", "civil", "2023", "ill", "x1"]
+    "answer",
+    [
+        "None.",
+        "Not applicable.",
+        "civil",
+        "2023",
+        "ill",
+        "x1",
+        "Part II, Item 7 of this report",
+        "Part II. Item 5 Market for the registrant",
+        "Part III: Items 10 to 14 are incorporated by reference to the proxy statement",
+    ],
 )
 def test_what_does_not_count_as_a_page_reference(answer: str) -> None:
     found = labels(index_after_the_body(answer))

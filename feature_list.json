@@ -85,15 +85,15 @@
     "title": "Voyage embedder adapter",
     "spec": "5 Ranking, 4",
     "acceptance": "the adapter reads `VOYAGE_API_KEY`, asks for `voyage-4` with 512-dimension 8-bit vectors and sets the input type (query for questions, document for chunks), which is part of the embedding identity, parses a recorded response in tests, and a failed call raises with the error; it is the only module that talks to Voyage",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f12",
     "card": "06",
     "title": "Eval scorer and metrics, written before the first ranker",
     "spec": "8 Question set, Metrics",
-    "acceptance": "recall@5, recall@10, precision@5, MRR, citation correctness and duplicate rate@10 match hand-worked cases; a quote is found exactly once or the build fails, checked on the case-folded, whitespace-collapsed form, including a case fold that changes length and a quote that spans lines; the cross-document rule uses the same form; scores are given per category and unanswerable questions are left out of retrieval scores",
-    "passes": false
+    "acceptance": "recall@5, recall@10, precision@5, MRR, citation correctness and duplicate rate@10 match hand-worked cases; a quote is found exactly once or locating it fails (the build check of the real labels is f13), checked on the case-folded, whitespace-collapsed form, including a case fold that changes length and a quote that spans lines; scores are given per category and unanswerable questions are left out of retrieval scores",
+    "passes": true
   },
   {
     "id": "f13",
@@ -101,7 +101,7 @@
     "title": "Frozen snapshot and committed vectors",
     "spec": "8 In CI",
     "acceptance": "generated once from the fetched corpus and an embedding key (through the real adapter), by a build under the token ceiling, then committed, with vectors for the snapshot's chunks and for the `dev` and `test` questions; every evidence quote in `evals/questions.jsonl` (57 today) is found exactly once in the snapshot's canonical text, checked before the first ranker is built; the eval runs with no network or key, and the `dev` scores are repeatable; a missing vector or a changed `extractor_version` fails the build",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f14",
@@ -109,7 +109,7 @@
     "title": "BM25 ranker",
     "spec": "5 Ranking",
     "acceptance": "scores match a hand-computed example with `k1 = 1.2`, `b = 0.75` and a lowercased letters-and-digits tokeniser; IDF is never negative, so a matching chunk always scores above 0; a chunk with score 0 gets no rank; the scorer reports its `dev` scores; filters apply before ranking",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f15",
@@ -117,7 +117,7 @@
     "title": "Vector ranker over the Embedder port",
     "spec": "4, 5",
     "acceptance": "a fake embedder gives cosine ranking; with no embedder (no key and no recorded query vectors) or with a missing vector, search uses BM25 only and says which rankers ran; with a recorded embedder and no key, both rankers run; a failed embedding call fails with the error",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f16",
@@ -125,7 +125,7 @@
     "title": "Reciprocal rank fusion and top-k",
     "spec": "5 Ranking",
     "acceptance": "fusion with constant 60 matches a worked example; the chunk-level heap returns the same list on every run; ties break by chunk id; the `dev` scores for BM25 alone and for BM25 with embeddings are recorded, to decide whether embeddings stay in",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f17",
@@ -133,7 +133,7 @@
     "title": "search, get_passage and list_filings",
     "spec": "5",
     "acceptance": "a hit carries its score, a citation with the exact span and `extractor_version`, and the rankers that ran; `get_passage` returns the cited text; `list_filings` honours the filters; `filingstrawl search` embeds at most one query",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f18",
@@ -156,7 +156,7 @@
     "card": "07",
     "title": "Collapsed hits",
     "spec": "5, 6",
-    "acceptance": "a search returns each group once at its best member's rank, with the other members listed after filters; the duplicate rate is lower with collapsing on; the `dev` scores for BM25 alone and with embeddings are re-recorded with collapsing on and the decision on embeddings is confirmed; top-k is a heap over groups keyed by the best member's fused score, ties by that member's chunk id",
+    "acceptance": "a search returns each group once at its best member's rank, with the other members listed after filters; the duplicate rate is lower with collapsing on; the `dev` scores for BM25 alone and with embeddings are re-recorded with collapsing on and the decision on embeddings is confirmed; top-k is a heap over groups keyed by the best member's fused score, ties by that member's chunk id; the cross-document holds rule of spec section 8 (a chunk of another document in the same group holds a quote when its own text contains the part the first chunk covers) uses the same normalised form, and duplicate rate@10 is reported with collapsing on as well as off",
     "passes": false
   },
   {
