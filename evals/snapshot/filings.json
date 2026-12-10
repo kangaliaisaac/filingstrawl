@@ -1,0 +1,511 @@
+[
+ {
+  "cik": 7084,
+  "company": "Archer-Daniels-Midland Co",
+  "accession": "0001193125-24-054362",
+  "form": "NT 10-K",
+  "filed": "2024-03-01",
+  "report": "2023-12-31",
+  "primary_document": "d33594dnt10k.htm",
+  "documents": [
+   "d33594dnt10k.htm"
+  ]
+ },
+ {
+  "cik": 7084,
+  "company": "Archer-Daniels-Midland Co",
+  "accession": "0000007084-24-000009",
+  "form": "10-K",
+  "filed": "2024-03-12",
+  "report": "2023-12-31",
+  "primary_document": "adm-20231231.htm",
+  "documents": [
+   "adm-20231231.htm"
+  ]
+ },
+ {
+  "cik": 7084,
+  "company": "Archer-Daniels-Midland Co",
+  "accession": "0000007084-24-000034",
+  "form": "8-K",
+  "filed": "2024-11-05",
+  "report": "2024-11-04",
+  "primary_document": "adm-20241104.htm",
+  "documents": [
+   "adm-20241104.htm"
+  ]
+ },
+ {
+  "cik": 7084,
+  "company": "Archer-Daniels-Midland Co",
+  "accession": "0001193125-24-256030",
+  "form": "NT 10-Q",
+  "filed": "2024-11-12",
+  "report": "2024-09-30",
+  "primary_document": "d826408dnt10q.htm",
+  "documents": [
+   "d826408dnt10q.htm"
+  ]
+ },
+ {
+  "cik": 7084,
+  "company": "Archer-Daniels-Midland Co",
+  "accession": "0000007084-24-000051",
+  "form": "10-K/A",
+  "filed": "2024-11-18",
+  "report": "2023-12-31",
+  "primary_document": "adm-20231231.htm",
+  "documents": [
+   "adm-20231231.htm"
+  ]
+ },
+ {
+  "cik": 7084,
+  "company": "Archer-Daniels-Midland Co",
+  "accession": "0000007084-24-000052",
+  "form": "10-Q/A",
+  "filed": "2024-11-18",
+  "report": "2024-03-31",
+  "primary_document": "adm-20240331.htm",
+  "documents": [
+   "adm-20240331.htm"
+  ]
+ },
+ {
+  "cik": 7084,
+  "company": "Archer-Daniels-Midland Co",
+  "accession": "0000007084-24-000053",
+  "form": "10-Q/A",
+  "filed": "2024-11-18",
+  "report": "2024-06-30",
+  "primary_document": "adm-20240630.htm",
+  "documents": [
+   "adm-20240630.htm"
+  ]
+ },
+ {
+  "cik": 7084,
+  "company": "Archer-Daniels-Midland Co",
+  "accession": "0000007084-25-000011",
+  "form": "10-K",
+  "filed": "2025-02-20",
+  "report": "2024-12-31",
+  "primary_document": "adm-20241231.htm",
+  "documents": [
+   "adm-20241231.htm"
+  ]
+ },
+ {
+  "cik": 12927,
+  "company": "BOEING CO",
+  "accession": "0000012927-24-000010",
+  "form": "10-K",
+  "filed": "2024-01-31",
+  "report": "2023-12-31",
+  "primary_document": "ba-20231231.htm",
+  "documents": [
+   "ba-20231231.htm"
+  ]
+ },
+ {
+  "cik": 12927,
+  "company": "BOEING CO",
+  "accession": "0000012927-25-000015",
+  "form": "10-K",
+  "filed": "2025-02-03",
+  "report": "2024-12-31",
+  "primary_document": "ba-20241231.htm",
+  "documents": [
+   "ba-20241231.htm"
+  ]
+ },
+ {
+  "cik": 12927,
+  "company": "BOEING CO",
+  "accession": "0001628280-25-047023",
+  "form": "10-Q",
+  "filed": "2025-10-29",
+  "report": "2025-09-30",
+  "primary_document": "ba-20250930.htm",
+  "documents": [
+   "ba-20250930.htm"
+  ]
+ },
+ {
+  "cik": 78003,
+  "company": "PFIZER INC",
+  "accession": "0000078003-24-000039",
+  "form": "10-K",
+  "filed": "2024-02-22",
+  "report": "2023-12-31",
+  "primary_document": "pfe-20231231.htm",
+  "documents": [
+   "pfe-20231231.htm"
+  ]
+ },
+ {
+  "cik": 78003,
+  "company": "PFIZER INC",
+  "accession": "0000078003-24-000113",
+  "form": "8-K",
+  "filed": "2024-05-22",
+  "report": "2024-05-22",
+  "primary_document": "pfe-20240522.htm",
+  "documents": [
+   "pfe-20240522.htm"
+  ]
+ },
+ {
+  "cik": 78003,
+  "company": "PFIZER INC",
+  "accession": "0000078003-25-000054",
+  "form": "10-K",
+  "filed": "2025-02-27",
+  "report": "2024-12-31",
+  "primary_document": "pfe-20241231.htm",
+  "documents": [
+   "pfe-20241231.htm"
+  ]
+ },
+ {
+  "cik": 93410,
+  "company": "CHEVRON CORP",
+  "accession": "0000093410-25-000009",
+  "form": "10-K",
+  "filed": "2025-02-21",
+  "report": "2024-12-31",
+  "primary_document": "cvx-20241231.htm",
+  "documents": [
+   "cvx-20241231.htm"
+  ]
+ },
+ {
+  "cik": 93410,
+  "company": "CHEVRON CORP",
+  "accession": "0001193125-25-076803",
+  "form": "DEF 14A",
+  "filed": "2025-04-09",
+  "report": "2025-05-28",
+  "primary_document": "d891532ddef14a.htm",
+  "documents": [
+   "d891532ddef14a.htm"
+  ]
+ },
+ {
+  "cik": 93410,
+  "company": "CHEVRON CORP",
+  "accession": "0000093410-25-000130",
+  "form": "8-K/A",
+  "filed": "2025-12-19",
+  "report": "2025-07-28",
+  "primary_document": "cvx-20250728.htm",
+  "documents": [
+   "cvx-20250728.htm"
+  ]
+ },
+ {
+  "cik": 316709,
+  "company": "SCHWAB CHARLES CORP",
+  "accession": "0000316709-25-000010",
+  "form": "10-K",
+  "filed": "2025-02-26",
+  "report": "2024-12-31",
+  "primary_document": "schw-20241231.htm",
+  "documents": [
+   "schw-20241231.htm"
+  ]
+ },
+ {
+  "cik": 316709,
+  "company": "SCHWAB CHARLES CORP",
+  "accession": "0000316709-25-000051",
+  "form": "10-Q",
+  "filed": "2025-11-07",
+  "report": "2025-09-30",
+  "primary_document": "schw-20250930.htm",
+  "documents": [
+   "schw-20250930.htm"
+  ]
+ },
+ {
+  "cik": 753308,
+  "company": "NEXTERA ENERGY INC",
+  "accession": "0000753308-25-000011",
+  "form": "10-K",
+  "filed": "2025-02-14",
+  "report": "2024-12-31",
+  "primary_document": "nee-20241231.htm",
+  "documents": [
+   "nee-20241231.htm"
+  ]
+ },
+ {
+  "cik": 753308,
+  "company": "NEXTERA ENERGY INC",
+  "accession": "0001104659-25-030590",
+  "form": "DEF 14A",
+  "filed": "2025-04-01",
+  "report": "2025-05-22",
+  "primary_document": "tm255761-3_def14a.htm",
+  "documents": [
+   "tm255761-3_def14a.htm"
+  ]
+ },
+ {
+  "cik": 794367,
+  "company": "Macy's, Inc.",
+  "accession": "0001628280-24-007023",
+  "form": "8-K",
+  "filed": "2024-02-27",
+  "report": "2024-02-27",
+  "primary_document": "m-20240227.htm",
+  "documents": [
+   "m-20240227.htm",
+   "m-20240307xexx991.htm",
+   "macysaboldnewchapterreleas.htm"
+  ]
+ },
+ {
+  "cik": 794367,
+  "company": "Macy's, Inc.",
+  "accession": "0001628280-25-014315",
+  "form": "10-K",
+  "filed": "2025-03-21",
+  "report": "2025-02-01",
+  "primary_document": "m-20250201.htm",
+  "documents": [
+   "m-20250201.htm"
+  ]
+ },
+ {
+  "cik": 794367,
+  "company": "Macy's, Inc.",
+  "accession": "0000794367-25-000156",
+  "form": "10-Q/A",
+  "filed": "2025-09-12",
+  "report": "2025-08-02",
+  "primary_document": "m-20250802.htm",
+  "documents": [
+   "m-20250802.htm"
+  ]
+ },
+ {
+  "cik": 794367,
+  "company": "Macy's, Inc.",
+  "accession": "0000794367-25-000165",
+  "form": "8-K/A",
+  "filed": "2025-12-03",
+  "report": "2025-12-03",
+  "primary_document": "n-20251203.htm",
+  "documents": [
+   "n-20251203.htm",
+   "m-20251203xexx9911.htm"
+  ]
+ },
+ {
+  "cik": 1045609,
+  "company": "Prologis, Inc.",
+  "accession": "0001193125-24-003343",
+  "form": "8-K/A",
+  "filed": "2024-01-05",
+  "report": "2023-11-15",
+  "primary_document": "d505191d8ka.htm",
+  "documents": [
+   "d505191d8ka.htm"
+  ]
+ },
+ {
+  "cik": 1045609,
+  "company": "Prologis, Inc.",
+  "accession": "0000950170-25-021272",
+  "form": "10-K",
+  "filed": "2025-02-14",
+  "report": "2024-12-31",
+  "primary_document": "pld-20241231.htm",
+  "documents": [
+   "pld-20241231.htm"
+  ]
+ },
+ {
+  "cik": 1375365,
+  "company": "Super Micro Computer, Inc.",
+  "accession": "0001375365-24-000031",
+  "form": "NT 10-K",
+  "filed": "2024-08-30",
+  "report": "2024-08-30",
+  "primary_document": "smci-form12bx25nt10xkx2024.htm",
+  "documents": [
+   "smci-form12bx25nt10xkx2024.htm"
+  ]
+ },
+ {
+  "cik": 1375365,
+  "company": "Super Micro Computer, Inc.",
+  "accession": "0001375365-24-000036",
+  "form": "8-K",
+  "filed": "2024-10-30",
+  "report": "2024-10-24",
+  "primary_document": "smci-20241024.htm",
+  "documents": [
+   "smci-20241024.htm"
+  ]
+ },
+ {
+  "cik": 1375365,
+  "company": "Super Micro Computer, Inc.",
+  "accession": "0001375365-24-000039",
+  "form": "NT 10-Q",
+  "filed": "2024-11-13",
+  "report": "2024-09-30",
+  "primary_document": "smci-form12bx25nt10xqx2024.htm",
+  "documents": [
+   "smci-form12bx25nt10xqx2024.htm"
+  ]
+ },
+ {
+  "cik": 1375365,
+  "company": "Super Micro Computer, Inc.",
+  "accession": "0001375365-24-000040",
+  "form": "8-K",
+  "filed": "2024-11-18",
+  "report": "2024-11-18",
+  "primary_document": "smci-20241118.htm",
+  "documents": [
+   "smci-20241118.htm",
+   "smci-complianceplanpressre.htm"
+  ]
+ },
+ {
+  "cik": 1375365,
+  "company": "Super Micro Computer, Inc.",
+  "accession": "0001375365-25-000002",
+  "form": "NT 10-Q",
+  "filed": "2025-02-11",
+  "report": "2024-12-31",
+  "primary_document": "smci-form12bx25nt10xqx2024.htm",
+  "documents": [
+   "smci-form12bx25nt10xqx2024.htm"
+  ]
+ },
+ {
+  "cik": 1375365,
+  "company": "Super Micro Computer, Inc.",
+  "accession": "0001375365-25-000004",
+  "form": "10-K",
+  "filed": "2025-02-25",
+  "report": "2024-06-30",
+  "primary_document": "smci-20240630.htm",
+  "documents": [
+   "smci-20240630.htm"
+  ]
+ },
+ {
+  "cik": 1627223,
+  "company": "Chemours Co",
+  "accession": "0000950170-24-016384",
+  "form": "8-K/A",
+  "filed": "2024-02-16",
+  "report": "2023-11-17",
+  "primary_document": "cc-20231117.htm",
+  "documents": [
+   "cc-20231117.htm"
+  ]
+ },
+ {
+  "cik": 1627223,
+  "company": "Chemours Co",
+  "accession": "0001193125-24-051942",
+  "form": "NT 10-K",
+  "filed": "2024-02-29",
+  "report": "2023-12-31",
+  "primary_document": "d768418dnt10k.htm",
+  "documents": [
+   "d768418dnt10k.htm"
+  ]
+ },
+ {
+  "cik": 1627223,
+  "company": "Chemours Co",
+  "accession": "0001193125-24-070332",
+  "form": "8-K",
+  "filed": "2024-03-19",
+  "report": "2024-03-18",
+  "primary_document": "d809954d8k.htm",
+  "documents": [
+   "d809954d8k.htm",
+   "d809954dex991.htm"
+  ]
+ },
+ {
+  "cik": 1627223,
+  "company": "Chemours Co",
+  "accession": "0000950170-24-132273",
+  "form": "8-K/A",
+  "filed": "2024-12-02",
+  "report": "2024-11-27",
+  "primary_document": "cc-20241127.htm",
+  "documents": [
+   "cc-20241127.htm"
+  ]
+ },
+ {
+  "cik": 1627223,
+  "company": "Chemours Co",
+  "accession": "0000950170-25-021787",
+  "form": "10-K",
+  "filed": "2025-02-18",
+  "report": "2024-12-31",
+  "primary_document": "cc-20241231.htm",
+  "documents": [
+   "cc-20241231.htm"
+  ]
+ },
+ {
+  "cik": 1713445,
+  "company": "Reddit, Inc.",
+  "accession": "0001628280-24-006294",
+  "form": "S-1",
+  "filed": "2024-02-22",
+  "report": "",
+  "primary_document": "reddits-1q423.htm",
+  "documents": [
+   "reddits-1q423.htm"
+  ]
+ },
+ {
+  "cik": 1713445,
+  "company": "Reddit, Inc.",
+  "accession": "0001628280-24-010137",
+  "form": "S-1/A",
+  "filed": "2024-03-11",
+  "report": "",
+  "primary_document": "reddit-sx1a1.htm",
+  "documents": [
+   "reddit-sx1a1.htm"
+  ]
+ },
+ {
+  "cik": 1713445,
+  "company": "Reddit, Inc.",
+  "accession": "0001628280-24-012983",
+  "form": "8-K/A",
+  "filed": "2024-03-26",
+  "report": "2024-03-25",
+  "primary_document": "reddit-8xka.htm",
+  "documents": [
+   "reddit-8xka.htm"
+  ]
+ },
+ {
+  "cik": 1713445,
+  "company": "Reddit, Inc.",
+  "accession": "0001713445-25-000018",
+  "form": "10-K",
+  "filed": "2025-02-13",
+  "report": "2024-12-31",
+  "primary_document": "rddt-20241231.htm",
+  "documents": [
+   "rddt-20241231.htm"
+  ]
+ }
+]
