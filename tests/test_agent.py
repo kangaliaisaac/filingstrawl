@@ -237,6 +237,29 @@ def test_parallel_searches_never_pass_the_cap() -> None:
     assert retrieval.capped
 
 
+def test_changes_to_what_a_run_has_seen_wait_for_the_lock() -> None:
+    retrieval = Retrieval()
+    thread = threading.Thread(target=retrieval.show, args=(["c1"],))
+    with retrieval._lock:
+        thread.start()
+        thread.join(timeout=0.2)
+        assert thread.is_alive()
+        assert retrieval.ids == set()
+    thread.join()
+    assert retrieval.ids == {"c1"}
+
+
+def test_two_retrievals_with_the_same_state_are_equal() -> None:
+    assert Retrieval(ids={"a"}, searches=1) == Retrieval(ids={"a"}, searches=1)
+
+
+def test_a_refused_search_says_the_run_is_lost() -> None:
+    _, fns = make(max_searches=1)
+    fns.search("revenue")
+    with pytest.raises(ToolError, match="no answer"):
+        fns.search("revenue")
+
+
 def test_the_search_tool_tells_the_model_its_limit() -> None:
     _, fns = make(max_searches=3)
     assert "At most 3 searches" in " ".join((fns.search.__doc__ or "").split())

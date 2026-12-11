@@ -109,7 +109,9 @@ class Retrieval:
     ids: set[str] = field(default_factory=set)
     searches: int = 0
     capped: bool = False  # a `search` was refused: the run is stopped
-    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _lock: threading.Lock = field(
+        default_factory=threading.Lock, repr=False, compare=False
+    )
 
     def start_search(self, limit: int) -> bool:
         """Count one `search`, or refuse it (and mark the run stopped) past `limit`."""
@@ -273,7 +275,10 @@ def tools(searcher: Searcher, retrieval: Retrieval, *, max_searches: int) -> Too
         searches are allowed in one run: one more ends the run with no answer."""
         filters = _filters(ciks, forms, start, end)  # a bad filter costs no search
         if not retrieval.start_search(max_searches):
-            msg = f"at most {max_searches} searches are allowed in one run"
+            msg = (
+                f"at most {max_searches} searches are allowed in one run: this run is "
+                "stopped and gives no answer"
+            )
             raise ToolError(msg)
         found = searcher.search(query, HITS, filters)
         # an `also_in` id is only an id here: it is citable once get_passage reads it
