@@ -10,7 +10,7 @@ A Python library that answers questions about public company filings and shows w
   - [References](#references)
   - [Licence](#licence)
 
-**Status: building.** The intent, the spec, the plan and a labelled question set exist. Ingestion from EDGAR (`filingstrawl fetch`) and the index (`filingstrawl index`) work; ranking and the rest are not built yet.
+**Status: v0.1 in review.** Fetching, indexing, ranking with duplicate collapsing, the retrieval eval in CI and a thin answering agent work; the release is not tagged yet.
 
 ## What it is
 
@@ -20,7 +20,7 @@ Amendments (`/A`) and late-filing notices (`NT 10-K`, `NT 10-Q`) are first-class
 
 ## How to use it
 
-Fetching works today. Set a User-Agent that names you and a contact address (the SEC requires it), then fetch the filings you want; documents are cached under `.filingstrawl/` and never fetched twice:
+Set a User-Agent that names you and a contact address (the SEC requires it), then fetch the filings you want; documents are cached under `.filingstrawl/` and never fetched twice:
 
 ```bash
 export FILINGSTRAWL_USER_AGENT="Jane Doe jane@example.com"
@@ -33,14 +33,51 @@ Then build the index from what was fetched. It needs no network; with `VOYAGE_AP
 uv run filingstrawl index
 ```
 
-Search is not usable yet. The target, to be replaced by an example that a test runs:
+Search runs on the index that `filingstrawl index` builds. The example below runs offline on the recorded snapshot the eval uses (`evals/snapshot/`: 42 real filings with their embeddings recorded), so it needs no network and no key. A test runs it from the repository root and checks the output:
 
+<!-- example -->
 ```python
-# Target API, not working code.
-hits = search(Query("Why was the annual report filed late?"), k=5)
-for hit in hits:
-    print(hit.citation.company, hit.citation.form, hit.citation.section, hit.score)
+from pathlib import Path
+
+from filingstrawl.search import Searcher, SearchFilters
+from filingstrawl.snapshot import load_snapshot
+
+snap = load_snapshot(Path("evals/snapshot"))
+searcher = Searcher(snap.index, snap.embedder)
+question = "Why could Archer-Daniels-Midland not file its annual report for 2023 on time?"
+result = searcher.search(question, 3, SearchFilters(forms=frozenset({"NT 10-K"})))
+for hit in result.hits:
+    c = hit.citation
+    print(f"{c.company}, {c.form} filed {c.filed}, characters {c.start} to {c.end}")
+    print(f"    {c.url}")
 ```
+
+<!-- example-output -->
+```text
+Archer-Daniels-Midland Co, NT 10-K filed 2024-03-01, characters 2048 to 4392
+    https://www.sec.gov/Archives/edgar/data/7084/000119312524054362/d33594dnt10k.htm
+Chemours Co, NT 10-K filed 2024-02-29, characters 2083 to 4069
+    https://www.sec.gov/Archives/edgar/data/1627223/000119312524051942/d768418dnt10k.htm
+Archer-Daniels-Midland Co, NT 10-K filed 2024-03-01, characters 0 to 2046
+    https://www.sec.gov/Archives/edgar/data/7084/000119312524054362/d33594dnt10k.htm
+```
+
+Each hit carries a citation: the company, the form, the filing date, the section and the character span of the passage in the filing's text. On your own index, `uv run filingstrawl search "<question>"` prints the same, and `uv run filingstrawl ask "<question>"` has the agent write a one- or two-sentence answer that cites the passages it used (it needs `ANTHROPIC_API_KEY` and spends money: at most $0.50 a run and $10 a month, and a run that reaches a limit gives no answer).
+
+## How well it retrieves
+
+Scores on the 60 labelled questions, which come from 42 filings (`evals/corpus.json`), so they hold for that set only. `dev` (40 questions) was used to choose the design; `test` (20) was never used to tune anything. Recall@k is the share of questions whose answering passage is in the top k, precision@5 the share of the top 5 that answer the question, and MRR the mean of 1 over the rank of the first answering passage. "Collapsed" means near-duplicate passages come back once. The shipped configuration is BM25 with embeddings, collapsed; CI fails a pull request whose `dev` recall@10 or precision@5 falls more than 0.02 below `evals/baseline.json`.
+
+<!-- eval-numbers -->
+| configuration | dev recall@5 | dev recall@10 | dev precision@5 | dev MRR | test recall@10 | test precision@5 | duplicate rate@10 |
+|---|---|---|---|---|---|---|---|
+| bm25 | 0.649 | 0.676 | 0.135 | 0.456 | 0.789 | 0.095 | 0.027 |
+| fused | 0.730 | 0.811 | 0.151 | 0.558 | 0.947 | 0.147 | 0.027 |
+| bm25_collapsed | 0.649 | 0.676 | 0.130 | 0.458 | 0.789 | 0.095 | 0.000 |
+| fused_collapsed | 0.730 | 0.811 | 0.146 | 0.558 | 0.947 | 0.147 | 0.000 |
+<!-- end eval-numbers -->
+
+Regenerate with `uv run python evals/score.py`; a test checks that this table matches `evals/scores.json`.
 
 ## How not to use it
 

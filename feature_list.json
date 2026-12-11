@@ -189,7 +189,7 @@
     "title": "README example and numbers",
     "spec": "10",
     "acceptance": "a test runs the README example; the README shows the eval's numbers",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f25",
