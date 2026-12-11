@@ -3,10 +3,15 @@
 import hashlib
 import itertools
 import json
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from typing import cast
+
+from loomcore import ModelRequest
+from loomcore.events import JsonObject
 
 from filingstrawl.cache import FilingRecord
 from filingstrawl.chunk import MAX_WORDS, Chunk, fingerprint
@@ -231,3 +236,48 @@ def corpus_identity(input_type: InputType = "document") -> EmbeddingIdentity:
 def vec(*numbers: int) -> bytes:
     """A vector of signed bytes."""
     return bytes(n & 0xFF for n in numbers)
+
+
+Step = JsonObject | Callable[[ModelRequest], JsonObject]
+
+
+def reply(n: int, name: str, output_tokens: int = 20, **args: object) -> JsonObject:
+    """A model reply that calls a tool (`finish` included)."""
+    return {
+        "id": f"msg_{n}",
+        "model": "claude-sonnet-5-5",
+        "role": "assistant",
+        "content": [
+            {
+                "type": "tool_use",
+                "id": f"t{n}",
+                "name": name,
+                "input": cast("JsonObject", args),
+            }
+        ],
+        "stop_reason": "tool_use",
+        "usage": {"input_tokens": 100, "output_tokens": output_tokens},
+    }
+
+
+class Script:
+    """A model that plays its steps in order and keeps every request it was sent."""
+
+    def __init__(self, steps: Sequence[Step]) -> None:
+        self.steps = list(steps)
+        self.seen: list[ModelRequest] = []
+
+    def __call__(self, request: ModelRequest) -> JsonObject:
+        self.seen.append(request)
+        step = self.steps.pop(0)
+        return step(request) if callable(step) else step
+
+
+def last_tool_data(request: ModelRequest) -> object:
+    """The JSON the last tool result carries, read out of its `tool_data` tags."""
+    content = request.messages[-1]["content"]
+    assert isinstance(content, list)
+    block = content[0]
+    assert isinstance(block, dict)
+    text = str(block["content"])
+    return json.loads(re.search(r"<tool_data[^>]*>\n(.*)\n</tool_data", text, re.S)[1])  # type: ignore[index]

@@ -1,14 +1,16 @@
-"""The command line: `filingstrawl fetch`, `index` and `search`."""
+"""The command line: `filingstrawl fetch`, `index`, `search` and `ask`."""
 
 import argparse
 import os
 import sys
 import time
+import uuid
 from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import TextIO
 
+from filingstrawl.agent import ANSWERED, STOPPED, AgentResult, ModelPort, run_agent
 from filingstrawl.cache import CorruptFilingLogError, DiskCache, UnsafeNameError
 from filingstrawl.edgar import Filters, InvalidFiltersError, MalformedHistoryError
 from filingstrawl.embed import (
@@ -69,6 +71,16 @@ def _parser() -> argparse.ArgumentParser:
     search.add_argument("--to", dest="end", type=date.fromisoformat)
     search.add_argument("--cache-dir", type=Path, default=Path(".filingstrawl"))
     search.add_argument("--index-dir", type=Path, help="default: <cache-dir>/index")
+    ask = commands.add_parser("ask", help="answer a question with cited passages")
+    ask.add_argument("question")
+    ask.add_argument("--cache-dir", type=Path, default=Path(".filingstrawl"))
+    ask.add_argument("--index-dir", type=Path, help="default: <cache-dir>/index")
+    ask.add_argument(
+        "--spend-file",
+        type=Path,
+        help="the model spend of every run, for the monthly cap; "
+        "default: <cache-dir>/agent/spend.jsonl",
+    )
     return parser
 
 
@@ -141,6 +153,15 @@ def embedder_from_env(environ: Mapping[str, str]) -> Embedder | None:
     return VoyageEmbedder(key, urllib_post, time.sleep) if key else None
 
 
+def model_from_env(environ: Mapping[str, str]) -> ModelPort | None:
+    """The Anthropic model port when a key is set, else None."""
+    if not environ.get("ANTHROPIC_API_KEY", "").strip():
+        return None
+    from loomcore.anthropic import model  # noqa: PLC0415 - the SDK loads only for `ask`
+
+    return model()
+
+
 def _index(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) -> int:
     cache = DiskCache(args.cache_dir)
     root = args.index_dir or args.cache_dir / "index"
@@ -204,6 +225,44 @@ def _search(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) -
     return 0
 
 
+def _ask(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) -> int:
+    root = args.index_dir or args.cache_dir / "index"
+    index = load_index(root)
+    if index is None:
+        _report(f"no index in {root}; run `filingstrawl index` first")
+        return 1
+    model = model_from_env(environ)
+    if model is None:
+        _report("ANTHROPIC_API_KEY is not set; `ask` needs it")
+        return 2
+    folder = args.cache_dir / "agent"
+    folder.mkdir(parents=True, exist_ok=True)
+    spend = args.spend_file or folder / "spend.jsonl"
+    session = folder / f"{uuid.uuid4().hex[:12]}.jsonl"
+    searcher = Searcher(index, embedder_from_env(environ))
+    try:
+        result = run_agent(args.question, searcher, model, session, spend)
+    except EmbeddingError as error:
+        _report(str(error))
+        return 1
+    return _write_answer(result, searcher, out)
+
+
+def _write_answer(result: AgentResult, searcher: Searcher, out: TextIO) -> int:
+    if result.status == STOPPED:
+        out.write("stopped: no answer (a limit was reached or the result failed)\n")
+        return 1
+    out.write(f"{result.answer}\n")
+    if result.status == ANSWERED:
+        for chunk_id in result.chunk_ids:
+            c = searcher.get_passage(chunk_id).citation
+            out.write(f"  [{chunk_id}] {c.company}, {c.form} filed {c.filed}")
+            out.write(f", {c.section}\n")
+            out.write(f"    {c.accession} {c.document}, ")
+            out.write(f"characters {c.start} to {c.end}\n    {c.url}\n")
+    return 0
+
+
 def run(
     argv: Sequence[str],
     environ: Mapping[str, str],
@@ -218,10 +277,9 @@ def run(
     """
     args = _parser().parse_args(argv)
     try:
-        if args.command == "index":
-            return _index(args, environ, out)
-        if args.command == "search":
-            return _search(args, environ, out)
+        handler = {"index": _index, "search": _search, "ask": _ask}.get(args.command)
+        if handler is not None:
+            return handler(args, environ, out)
         return _fetch(args, environ, transport, clock, out)
     except (CorruptFilingLogError, OSError) as error:
         _report(str(error))

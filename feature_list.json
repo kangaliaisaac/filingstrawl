@@ -181,7 +181,7 @@
     "title": "Agent limits and the scripted-model eval",
     "spec": "7, 8",
     "acceptance": "the per-run cap, monthly cap, turn limit and `search`-call cap have defaults and cannot be switched off; a scripted run that hits each of them ends `stopped` with no answer; a scripted passage that holds an instruction is not obeyed; the month's spend persists in a store passed in; `filingstrawl ask` runs it; a scripted run finishes with valid citations and says `not in the corpus` for an unanswerable question",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f24",
