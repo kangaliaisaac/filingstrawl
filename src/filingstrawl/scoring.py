@@ -12,6 +12,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from filingstrawl.dedup import near_duplicate
+
 HOLD_CHARACTERS = (
     40  # deliberate: a split long quote still counts for a chunk with this much
 )
@@ -69,7 +71,7 @@ class Metrics:
     precision_5: float
     mrr: float
     citation_correctness: float
-    duplicate_rate_10: float  # by group; 0 when the hits are collapsed
+    duplicate_rate_10: float  # share of the top 10 that duplicate a higher hit
 
 
 @dataclass(frozen=True)
@@ -225,11 +227,14 @@ def score_question(
     relevant = [any(covers(hit, span, carriers) for span in spans) for hit in hits]
     first = next((rank for rank, ok in enumerate(relevant, start=1) if ok), None)
     top_five, top_ten = hits[:5], hits[:10]
-    seen: set[int] = set()
-    duplicates = 0
-    for hit in top_ten:
-        duplicates += hit.group in seen
-        seen.add(hit.group)
+    duplicates = sum(
+        any(
+            hit.fingerprint == higher.fingerprint
+            or near_duplicate(hit.text, higher.text)
+            for higher in top_ten[:rank]
+        )
+        for rank, hit in enumerate(top_ten)
+    )
     exact = sum(
         hit.text == texts.get((hit.accession, hit.document), "")[hit.start : hit.end]
         for hit in hits
@@ -268,7 +273,7 @@ def evaluate(
     questions: Sequence[Question],
     texts: Mapping[tuple[str, str], str],
     search: Callable[[Question], Sequence[Shown]],
-    chunks: Sequence[Shown] = (),
+    chunks: Sequence[Shown],
 ) -> list[QuestionScore]:
     """Score the answerable questions (unanswerable ones test the agent). `chunks` are
     all the chunks of the corpus, for the cross-document rule of spec section 8."""

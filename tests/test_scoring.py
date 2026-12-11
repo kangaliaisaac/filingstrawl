@@ -212,9 +212,16 @@ def test_the_cross_document_rule_lifts_recall_and_precision() -> None:
     assert (plain.mrr, with_groups.mrr) == (0.0, 1.0)
 
 
-def test_duplicates_are_counted_by_group_so_a_near_copy_is_one() -> None:
-    hits = [shown(45, 75, group=1), shown(0, 40, group=2), shown(100, 140, group=1)]
-    assert score_question([span(50, 69)], hits, TEXTS).duplicate_rate_10 == 1 / 3
+def test_a_duplicate_is_a_repeat_of_a_higher_hit_by_fingerprint_or_near_copy() -> None:
+    boiler = " ".join(f"word{i}" for i in range(40)) + " in 2022"
+    moved = boiler.replace("2022", "2023")  # a new year: a near-duplicate
+    hits = [
+        shown(45, 75, text=boiler),
+        shown(0, 40),
+        shown(100, 140, text=boiler),  # the same text
+        shown(200, 240, text=moved),  # the same boilerplate a year on
+    ]
+    assert score_question([span(50, 69)], hits, TEXTS).duplicate_rate_10 == 2 / 4
 
 
 def test_precision_is_over_five_even_when_fewer_hits_come_back() -> None:
@@ -246,7 +253,7 @@ def test_unanswerable_questions_are_left_out_of_the_retrieval_scores() -> None:
         asked.append(q.id)
         return [shown(45, 75)] if q.id == "q1" else [shown(745, 775)]
 
-    scores = evaluate(questions, TEXTS, search)
+    scores = evaluate(questions, TEXTS, search, [])
 
     assert [s.id for s in scores] == ["q1", "q3"]
     assert asked == ["q1", "q3"]  # the unanswerable question is not even searched

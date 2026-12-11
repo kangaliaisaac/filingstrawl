@@ -10,11 +10,15 @@ from fakes import corpus, filing
 
 from filingstrawl.chunk import Chunk, fingerprint
 from filingstrawl.dedup import (
+    BANDS,
+    ROWS,
     Groups,
     build_groups,
     figures,
     jaccard,
     near_duplicate,
+    shingles,
+    signature,
 )
 from filingstrawl.edgar import Filing
 
@@ -101,9 +105,39 @@ def test_similarity_is_judged_at_point_eight_on_word_five_grams() -> None:
 
 
 def test_a_candidate_is_always_confirmed_on_the_real_similarity() -> None:
-    chunks = [_chunk(i, _words(40 * i, 60)) for i in range(5)]  # nothing in common
+    pairs = []
+    for i in range(20):
+        base = _words(70 * i, 60).split()
+        words = list(base)
+        for place in (20, 40):  # about 0.7 similar: often a candidate, never a match
+            words[place] = f"other{i}"
+        pairs.append(
+            (_chunk(2 * i, " ".join(base)), _chunk(2 * i + 1, " ".join(words)))
+        )
+    chunks = [c for pair in pairs for c in pair]
     filings = {c.accession: _filing(c.accession) for c in chunks}
-    assert all(len(g) == 1 for g in build_groups(chunks, filings).members)
+
+    def candidates(first: Chunk, second: Chunk) -> bool:
+        a, b = signature(shingles(first.text)), signature(shingles(second.text))
+        return any(
+            a[band * ROWS : (band + 1) * ROWS] == b[band * ROWS : (band + 1) * ROWS]
+            for band in range(BANDS)
+        )
+
+    assert all(0.6 < jaccard(a.text, b.text) < 0.8 for a, b in pairs)
+    assert sum(candidates(a, b) for a, b in pairs) >= 3  # the check below is not idle
+    assert len(build_groups(chunks, filings).members) == len(chunks)
+
+
+def test_a_restated_figure_stays_in_its_own_group_through_build_groups() -> None:
+    old = _chunk(
+        0, "Revenue was $1,204 million, up 3.5% on the prior period. " + _words(0, 50)
+    )
+    restated = _chunk(1, old.text.replace("1,204", "1,402"))
+    same = _chunk(2, old.text.replace("million", "million."))
+    filings = {c.accession: _filing(c.accession) for c in (old, restated, same)}
+
+    assert build_groups([old, restated, same], filings).members == ((0, 2), (1,))
 
 
 def test_near_duplicates_are_found_among_many_chunks() -> None:
@@ -130,12 +164,33 @@ def test_pairs_at_eighty_percent_similarity_are_nearly_always_candidates() -> No
     assert all(groups.group_of[i] == groups.group_of[30 + i] for i in range(30))
 
 
-def test_groups_do_not_depend_on_the_process() -> None:
+FIXED = "the quick brown fox jumps over the lazy dog again and again today"
+
+
+def test_hashes_are_fixed_values_whatever_the_process_or_python_version() -> None:
+    hashes = shingles(FIXED)
+    assert len(hashes) == 9
+    assert sorted(hashes)[:3] == [
+        4800378933827958851,
+        6573469244424666089,
+        7228834659174125103,
+    ]
+    assert signature(hashes)[:4] == (
+        3074875736773898338,
+        246916149108626781,
+        1688396904559396568,
+        112327526542050909,
+    )
+
+
+def test_hashes_and_groups_do_not_depend_on_the_hash_seed() -> None:
     code = (
-        "from test_dedup import _chunk, _filing, _words;"
-        "from filingstrawl.dedup import build_groups;"
+        "from test_dedup import _chunk, _filing, _words, FIXED;"
+        "from filingstrawl.dedup import build_groups, shingles, signature;"
+        "h=shingles(FIXED);"
         "cs=[_chunk(i,_words(5*(i%4),60)) for i in range(6)];"
-        "print(build_groups(cs,{c.accession:_filing(c.accession) for c in cs}).members)"
+        "print(sorted(h), signature(h),"
+        " build_groups(cs,{c.accession:_filing(c.accession) for c in cs}).members)"
     )
     here = str(Path(__file__).parent)
     outputs = {

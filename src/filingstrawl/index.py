@@ -164,10 +164,15 @@ def load_index(root: Path) -> Index | None:
         for term, pairs in json.loads((directory / "postings.json").read_text()).items()
     }
     lengths = json.loads((directory / "lengths.json").read_text())
+    stored = directory / "groups.json"  # an index made before card 07 has none
+    groups = (
+        Groups.from_json(stored.read_text())
+        if stored.is_file()
+        else build_groups(chunks, filings)
+    )
     return Index(
         directory, manifest, filings, texts, chunks,
-        InvertedIndex(postings, lengths), vectors.load(directory),
-        Groups.from_json((directory / "groups.json").read_text()),
+        InvertedIndex(postings, lengths), vectors.load(directory), groups,
     )  # fmt: skip
 
 

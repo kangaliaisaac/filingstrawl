@@ -152,6 +152,15 @@ def test_the_groups_are_stored_with_the_index_and_the_manifest_names_their_versi
     assert load_index(tmp_path) == built
 
 
+def test_an_index_made_before_groups_existed_gets_its_groups_when_loaded(
+    tmp_path: Path, world: World
+) -> None:
+    built = build_index(tmp_path, world.records, world.cache).index
+    (built.directory / "groups.json").unlink()
+
+    assert load_index(tmp_path) == built
+
+
 def test_a_new_dedup_version_derives_the_groups_again_and_nothing_else(
     tmp_path: Path, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -13,24 +13,30 @@ from filingstrawl.scoring import (
     locate_evidence,
     summarise,
 )
-from filingstrawl.snapshot import evaluate_snapshot, load_snapshot
+from filingstrawl.snapshot import Snapshot, evaluate_snapshot, load_snapshot
 
 EVALS = Path(__file__).parent.parent / "evals"
 SNAPSHOT = EVALS / "snapshot"
 
 
-def test_the_snapshot_loads_with_a_vector_for_every_chunk_and_every_question() -> None:
-    snap = load_snapshot(
-        SNAPSHOT
-    )  # fails on a missing vector or another extractor version
+@pytest.fixture(scope="module")
+def snap() -> Snapshot:
+    return load_snapshot(SNAPSHOT)  # builds the groups: about ten seconds, so once
+
+
+def test_the_snapshot_loads_with_a_vector_for_every_chunk_and_every_question(
+    snap: Snapshot,
+) -> None:
+    # loading fails on a missing vector or another extractor version
     questions = load_questions(EVALS / "questions.jsonl")
     served = snap.embedder.embed([q.text for q in questions], "query")
     assert len(served) == 60
     assert len(snap.index.filings) == 42
 
 
-def test_every_evidence_quote_is_found_exactly_once_in_the_snapshot() -> None:
-    snap = load_snapshot(SNAPSHOT)
+def test_every_evidence_quote_is_found_exactly_once_in_the_snapshot(
+    snap: Snapshot,
+) -> None:
     questions = load_questions(EVALS / "questions.jsonl")
     spans = [s for q in questions for s in locate_evidence(q, snap.texts)]
     assert len(spans) == 57
@@ -47,10 +53,9 @@ CONFIGURATIONS = {
 
 @pytest.mark.parametrize("name", CONFIGURATIONS)
 def test_the_dev_and_test_questions_score_as_recorded_with_perfect_citations(
-    name: str,
+    name: str, snap: Snapshot
 ) -> None:
     embeddings, collapse = CONFIGURATIONS[name]
-    snap = load_snapshot(SNAPSHOT)
     questions = load_questions(EVALS / "questions.jsonl")
     scores = evaluate_snapshot(
         snap, questions, embeddings=embeddings, collapse=collapse

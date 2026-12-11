@@ -14,7 +14,6 @@ import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from functools import cache
 
 from filingstrawl.chunk import Chunk
 from filingstrawl.edgar import Filing
@@ -77,7 +76,6 @@ def _words(text: str) -> list[str]:
     return _masked(text).casefold().split()
 
 
-@cache
 def shingles(text: str) -> frozenset[int]:
     """The hashes of the word 5-grams of a text (none when it has fewer than five)."""
     words = _words(text)
@@ -96,16 +94,18 @@ _PERMUTATIONS = tuple(
 )
 
 
-@cache
-def signature(text: str) -> tuple[int, ...]:
-    """The MinHash signature of a text: its smallest permuted hash per function."""
-    hashes = shingles(text)
+def signature(hashes: frozenset[int]) -> tuple[int, ...]:
+    """The MinHash signature of a set of shingles: the smallest permuted hash of each
+    of the 64 functions."""
     return tuple(min((a * h + b) & _MASK for h in hashes) for a, b in _PERMUTATIONS)
 
 
-def jaccard(first: str, second: str) -> float:
-    a, b = shingles(first), shingles(second)
+def _jaccard(a: frozenset[int], b: frozenset[int]) -> float:
     return len(a & b) / len(a | b) if a | b else 0.0
+
+
+def jaccard(first: str, second: str) -> float:
+    return _jaccard(shingles(first), shingles(second))
 
 
 def figures(text: str) -> Counter[str]:
@@ -119,18 +119,26 @@ def near_duplicate(first: str, second: str) -> bool:
 
 
 class _GroupStarts:
-    """Finds the first group whose first chunk a new chunk duplicates."""
+    """Finds the first group whose first chunk a new chunk duplicates.
+
+    It keeps the text of each group's first chunk, and the shingles and figures of
+    those that were a candidate at least once, so a chunk is hashed once and a start
+    is analysed only when something might match it.
+    """
 
     def __init__(self) -> None:
         self._by_fingerprint: dict[str, int] = {}
         self._by_band: dict[tuple[int, tuple[int, ...]], list[int]] = {}
         self._texts: list[str] = []
+        self._analysed: dict[int, tuple[frozenset[int], Counter[str]]] = {}
 
-    def find(self, chunk: Chunk) -> int | None:
+    def find(self, chunk: Chunk) -> tuple[int | None, tuple[int, ...] | None]:
+        """The group it joins, if any, and its signature (None without any 5-gram)."""
         found = self._by_fingerprint.get(chunk.fingerprint)
-        if found is not None or not shingles(chunk.text):
-            return found
-        sign = signature(chunk.text)
+        hashes = shingles(chunk.text)
+        if found is not None or not hashes:
+            return found, None
+        sign = signature(hashes)
         candidates = sorted(
             {
                 group
@@ -138,20 +146,27 @@ class _GroupStarts:
                 for group in self._by_band.get(self._key(sign, band), ())
             }
         )
-        return next(
-            (g for g in candidates if near_duplicate(self._texts[g], chunk.text)),
-            None,
-        )
+        figs = figures(chunk.text)
+        for group in candidates:
+            start_shingles, start_figures = self._analyse(group)
+            if _jaccard(start_shingles, hashes) >= THRESHOLD and start_figures == figs:
+                return group, sign
+        return None, sign
 
-    def add(self, chunk: Chunk) -> int:
+    def add(self, chunk: Chunk, sign: tuple[int, ...] | None) -> int:
         number = len(self._texts)
         self._texts.append(chunk.text)
         self._by_fingerprint[chunk.fingerprint] = number
-        if shingles(chunk.text):
-            sign = signature(chunk.text)
+        if sign is not None:
             for band in range(BANDS):
                 self._by_band.setdefault(self._key(sign, band), []).append(number)
         return number
+
+    def _analyse(self, group: int) -> tuple[frozenset[int], Counter[str]]:
+        if group not in self._analysed:
+            text = self._texts[group]
+            self._analysed[group] = (shingles(text), figures(text))
+        return self._analysed[group]
 
     @staticmethod
     def _key(sign: tuple[int, ...], band: int) -> tuple[int, tuple[int, ...]]:
@@ -167,9 +182,9 @@ def build_groups(chunks: Sequence[Chunk], filings: Mapping[str, Filing]) -> Grou
     starts = _GroupStarts()
     members: list[list[int]] = []
     for position in order:
-        number = starts.find(chunks[position])
+        number, sign = starts.find(chunks[position])
         if number is None:
-            number = starts.add(chunks[position])
+            number = starts.add(chunks[position], sign)
             members.append([])
         members[number].append(position)
     return Groups.from_members(members)
