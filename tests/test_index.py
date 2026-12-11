@@ -157,8 +157,17 @@ def test_an_index_made_before_groups_existed_gets_its_groups_when_loaded(
 ) -> None:
     built = build_index(tmp_path, world.records, world.cache).index
     (built.directory / "groups.json").unlink()
+    manifest = built.directory / "manifest.json"
+    # what card 05 wrote: the version slot was there and empty
+    manifest.write_text(
+        manifest.read_text().replace('"dedup_version": "1"', '"dedup_version": null')
+    )
 
-    assert load_index(tmp_path) == built
+    loaded = load_index(tmp_path)
+
+    assert loaded is not None
+    assert loaded.groups == built.groups
+    assert loaded.manifest.dedup_version is None
 
 
 def test_a_new_dedup_version_derives_the_groups_again_and_nothing_else(

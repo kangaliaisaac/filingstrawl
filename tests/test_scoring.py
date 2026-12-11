@@ -224,6 +224,15 @@ def test_a_duplicate_is_a_repeat_of_a_higher_hit_by_fingerprint_or_near_copy() -
     assert score_question([span(50, 69)], hits, TEXTS).duplicate_rate_10 == 2 / 4
 
 
+def test_a_short_passage_repeated_is_a_duplicate_by_fingerprint() -> None:
+    hits = [
+        shown(0, 10, text="Item 1."),
+        shown(0, 5, text="Other"),
+        shown(5, 15, text="item  1."),
+    ]
+    assert score_question([span(50, 69)], hits, TEXTS).duplicate_rate_10 == 1 / 3
+
+
 def test_precision_is_over_five_even_when_fewer_hits_come_back() -> None:
     metrics = score_question([span(50, 69)], [shown(45, 75), shown(0, 40)], TEXTS)
     assert metrics.precision_5 == 1 / 5

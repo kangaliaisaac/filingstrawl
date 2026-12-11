@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from filingstrawl.dedup import near_duplicate
+from filingstrawl.dedup import analyse, same_passage
 
 HOLD_CHARACTERS = (
     40  # deliberate: a split long quote still counts for a chunk with this much
@@ -227,11 +227,12 @@ def score_question(
     relevant = [any(covers(hit, span, carriers) for span in spans) for hit in hits]
     first = next((rank for rank, ok in enumerate(relevant, start=1) if ok), None)
     top_five, top_ten = hits[:5], hits[:10]
+    analysed = [analyse(hit.text) for hit in top_ten]
     duplicates = sum(
         any(
-            hit.fingerprint == higher.fingerprint
-            or near_duplicate(hit.text, higher.text)
-            for higher in top_ten[:rank]
+            hit.fingerprint == top_ten[i].fingerprint
+            or same_passage(analysed[i], analysed[rank])
+            for i in range(rank)
         )
         for rank, hit in enumerate(top_ten)
     )

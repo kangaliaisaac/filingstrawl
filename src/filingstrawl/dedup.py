@@ -113,9 +113,20 @@ def figures(text: str) -> Counter[str]:
     return Counter(m.replace(",", "") for m in _NUMBER.findall(_masked(text)))
 
 
-def near_duplicate(first: str, second: str) -> bool:
+Analysed = tuple[frozenset[int], Counter[str]]  # a text's 5-gram hashes and figures
+
+
+def analyse(text: str) -> Analysed:
+    return shingles(text), figures(text)
+
+
+def same_passage(first: Analysed, second: Analysed) -> bool:
     """Similar enough in words, and the same figures the same number of times."""
-    return jaccard(first, second) >= THRESHOLD and figures(first) == figures(second)
+    return _jaccard(first[0], second[0]) >= THRESHOLD and first[1] == second[1]
+
+
+def near_duplicate(first: str, second: str) -> bool:
+    return same_passage(analyse(first), analyse(second))
 
 
 class _GroupStarts:
@@ -130,7 +141,7 @@ class _GroupStarts:
         self._by_fingerprint: dict[str, int] = {}
         self._by_band: dict[tuple[int, tuple[int, ...]], list[int]] = {}
         self._texts: list[str] = []
-        self._analysed: dict[int, tuple[frozenset[int], Counter[str]]] = {}
+        self._analysed: dict[int, Analysed] = {}
 
     def find(self, chunk: Chunk) -> tuple[int | None, tuple[int, ...] | None]:
         """The group it joins, if any, and its signature (None without any 5-gram)."""
@@ -146,10 +157,9 @@ class _GroupStarts:
                 for group in self._by_band.get(self._key(sign, band), ())
             }
         )
-        figs = figures(chunk.text)
+        analysed = (hashes, figures(chunk.text))
         for group in candidates:
-            start_shingles, start_figures = self._analyse(group)
-            if _jaccard(start_shingles, hashes) >= THRESHOLD and start_figures == figs:
+            if same_passage(self._analyse(group), analysed):
                 return group, sign
         return None, sign
 
@@ -162,10 +172,9 @@ class _GroupStarts:
                 self._by_band.setdefault(self._key(sign, band), []).append(number)
         return number
 
-    def _analyse(self, group: int) -> tuple[frozenset[int], Counter[str]]:
+    def _analyse(self, group: int) -> Analysed:
         if group not in self._analysed:
-            text = self._texts[group]
-            self._analysed[group] = (shingles(text), figures(text))
+            self._analysed[group] = analyse(self._texts[group])
         return self._analysed[group]
 
     @staticmethod

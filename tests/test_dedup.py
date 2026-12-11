@@ -110,7 +110,7 @@ def test_a_candidate_is_always_confirmed_on_the_real_similarity() -> None:
         base = _words(70 * i, 60).split()
         words = list(base)
         for place in (20, 40):  # about 0.7 similar: often a candidate, never a match
-            words[place] = f"other{i}"
+            words[place] = f"other{chr(97 + i)}"
         pairs.append(
             (_chunk(2 * i, " ".join(base)), _chunk(2 * i + 1, " ".join(words)))
         )
