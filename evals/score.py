@@ -7,11 +7,18 @@ category, for the `dev` and `test` questions.
 It needs no network and no key (the vectors are in the snapshot). Writes
 evals/scores.json and prints the `dev` numbers; `test` is reported and never used to
 decide anything.
+
+    uv run python evals/score.py --write-baseline
+
+also writes evals/baseline.json, the numbers the CI gate holds `dev` to (filingstrawl
+.gate). The baseline changes only in a pull request that says why.
 """
 
 import json
+import sys
 from pathlib import Path
 
+from filingstrawl.gate import baseline_from
 from filingstrawl.scoring import load_questions, summarise
 from filingstrawl.snapshot import evaluate_snapshot, load_snapshot
 
@@ -38,6 +45,10 @@ def main() -> None:
             for split in ("dev", "test")
         }
     (HERE / "scores.json").write_text(json.dumps(report, indent=1) + "\n")
+    if "--write-baseline" in sys.argv[1:]:
+        (HERE / "baseline.json").write_text(
+            json.dumps(baseline_from(report), indent=1) + "\n"
+        )
     columns = ("recall_5", "recall_10", "precision_5", "mrr", "duplicate_rate_10")
     print("dev questions".ljust(14) + "".join(f"{c:>22}" for c in columns))
     for name in CONFIGURATIONS:

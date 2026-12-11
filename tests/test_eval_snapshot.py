@@ -13,15 +13,9 @@ from filingstrawl.scoring import (
     locate_evidence,
     summarise,
 )
-from filingstrawl.snapshot import Snapshot, evaluate_snapshot, load_snapshot
+from filingstrawl.snapshot import Snapshot, evaluate_snapshot
 
 EVALS = Path(__file__).parent.parent / "evals"
-SNAPSHOT = EVALS / "snapshot"
-
-
-@pytest.fixture(scope="module")
-def snap() -> Snapshot:
-    return load_snapshot(SNAPSHOT)  # builds the groups: about ten seconds, so once
 
 
 def test_the_snapshot_loads_with_a_vector_for_every_chunk_and_every_question(

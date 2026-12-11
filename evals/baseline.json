@@ -1,0 +1,6 @@
+{
+ "configuration": "fused_collapsed",
+ "split": "dev",
+ "recall_10": 0.8108,
+ "precision_5": 0.1459
+}
