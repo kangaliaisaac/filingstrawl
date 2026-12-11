@@ -45,3 +45,10 @@ def test_the_readme_numbers_are_the_ones_in_scores_json() -> None:
         "the README table differs from evals/scores.json; it should be:\n"
         + scores_table(scores)
     )
+
+
+def test_the_readme_says_how_many_questions_were_scored() -> None:
+    fused = json.loads((ROOT / "evals" / "scores.json").read_text())["fused_collapsed"]
+    dev, held_out = fused["dev"]["questions"], fused["test"]["questions"]
+    assert f"the {dev + held_out} answerable questions" in README
+    assert f"(`dev` {dev}, `test` {held_out};" in README

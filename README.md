@@ -33,7 +33,7 @@ Then build the index from what was fetched. It needs no network; with `VOYAGE_AP
 uv run filingstrawl index
 ```
 
-Search runs on the index that `filingstrawl index` builds. The example below runs offline on the recorded snapshot the eval uses (`evals/snapshot/`: 42 real filings with their embeddings recorded), so it needs no network and no key. A test runs it from the repository root and checks the output:
+Search runs on the index that `filingstrawl index` builds. The example below runs offline on the recorded snapshot the eval uses (`evals/snapshot/`: 42 real filings with their embeddings recorded), so it needs no network and no key. The snapshot holds vectors only for the eval's own questions (this one is the first), so another question needs `Searcher(snap.index, None)`, which ranks with BM25 alone. A test runs it from the repository root and checks the output:
 
 <!-- example -->
 ```python
@@ -62,14 +62,14 @@ Archer-Daniels-Midland Co, NT 10-K filed 2024-03-01, characters 0 to 2046
     https://www.sec.gov/Archives/edgar/data/7084/000119312524054362/d33594dnt10k.htm
 ```
 
-Each hit carries a citation: the company, the form, the filing date, the section and the character span of the passage in the filing's text. On your own index, `uv run filingstrawl search "<question>"` prints the same, and `uv run filingstrawl ask "<question>"` has the agent write a one- or two-sentence answer that cites the passages it used (it needs `ANTHROPIC_API_KEY` and spends money: at most $0.50 a run and $10 a month, and a run that reaches a limit gives no answer).
+Each hit carries a citation: the company, the form, the filing date, the section and the character span of the passage in the filing's text. On your own index, `uv run filingstrawl search "<question>"` prints the same, and `uv run filingstrawl ask "<question>"` has the agent write a one- or two-sentence answer that cites the passages it used (it needs `ANTHROPIC_API_KEY` and spends money: at most $0.50 a run and $10 a month of model spend, and a run that reaches a limit gives no answer; with `VOYAGE_API_KEY` set, each search also pays for one query embedding, and a run makes at most 6 searches).
 
 ## How well it retrieves
 
-Scores on the 60 labelled questions, which come from 42 filings (`evals/corpus.json`), so they hold for that set only. `dev` (40 questions) was used to choose the design; `test` (20) was never used to tune anything. Recall@k is the share of questions whose answering passage is in the top k, precision@5 the share of the top 5 that answer the question, and MRR the mean of 1 over the rank of the first answering passage. "Collapsed" means near-duplicate passages come back once. The shipped configuration is BM25 with embeddings, collapsed; CI fails a pull request whose `dev` recall@10 or precision@5 falls more than 0.02 below `evals/baseline.json`.
+Scores on the 56 answerable questions of the 60 labelled ones (`dev` 37, `test` 19; the 4 unanswerable ones test the agent and are not scored here). The questions come from 42 filings (`evals/corpus.json`), so the scores hold for that set only. `dev` was used to choose the design; `test` was never used to tune anything. Recall@k is, for each question, the share of its evidence quotes found in the top k passages, averaged over questions; precision@5 is the share of the top 5 passages that hold evidence; MRR is the mean of 1 over the rank of the first passage that does. "Collapsed" means near-duplicate passages come back once. The shipped configuration is BM25 with embeddings, collapsed; CI fails a pull request whose `dev` recall@10 or precision@5 falls more than 0.02 below `evals/baseline.json`.
 
 <!-- eval-numbers -->
-| configuration | dev recall@5 | dev recall@10 | dev precision@5 | dev MRR | test recall@10 | test precision@5 | duplicate rate@10 |
+| configuration | dev recall@5 | dev recall@10 | dev precision@5 | dev MRR | test recall@10 | test precision@5 | dev duplicate rate@10 |
 |---|---|---|---|---|---|---|---|
 | bm25 | 0.649 | 0.676 | 0.135 | 0.456 | 0.789 | 0.095 | 0.027 |
 | fused | 0.730 | 0.811 | 0.151 | 0.558 | 0.947 | 0.147 | 0.027 |
@@ -77,7 +77,7 @@ Scores on the 60 labelled questions, which come from 42 filings (`evals/corpus.j
 | fused_collapsed | 0.730 | 0.811 | 0.146 | 0.558 | 0.947 | 0.147 | 0.000 |
 <!-- end eval-numbers -->
 
-Regenerate with `uv run python evals/score.py`; a test checks that this table matches `evals/scores.json`.
+`uv run python evals/score.py` rewrites `evals/scores.json` and prints this table; a test fails when the table here differs from `evals/scores.json`.
 
 ## How not to use it
 

@@ -18,7 +18,7 @@ import json
 import sys
 from pathlib import Path
 
-from filingstrawl.gate import baseline_from
+from filingstrawl.gate import baseline_from, scores_table
 from filingstrawl.scoring import load_questions, summarise
 from filingstrawl.snapshot import evaluate_snapshot, load_snapshot
 
@@ -54,6 +54,7 @@ def main() -> None:
     for name in CONFIGURATIONS:
         overall = report[name]["dev"]["overall"]  # type: ignore[index]
         print(name.ljust(14) + "".join(f"{overall[c]:22.3f}" for c in columns))
+    print("\nREADME table:\n" + scores_table(report))
 
 
 if __name__ == "__main__":

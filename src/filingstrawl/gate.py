@@ -58,7 +58,7 @@ def scores_table(report: Mapping[str, Any]) -> str:
     shows, so a test can check the README against `evals/scores.json`."""
     head = [
         "| configuration | dev recall@5 | dev recall@10 | dev precision@5 | dev MRR "
-        "| test recall@10 | test precision@5 | duplicate rate@10 |",
+        "| test recall@10 | test precision@5 | dev duplicate rate@10 |",
         "|---|---|---|---|---|---|---|---|",
     ]
     rows = []
