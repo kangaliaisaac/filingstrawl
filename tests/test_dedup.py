@@ -115,6 +115,21 @@ def test_near_duplicates_are_found_among_many_chunks() -> None:
     assert len(groups.members) == 40
 
 
+def test_pairs_at_eighty_percent_similarity_are_nearly_always_candidates() -> None:
+    originals = [_chunk(i, _words(70 * i, 60)) for i in range(30)]
+    copies = []
+    for i, original in enumerate(originals):
+        words = original.text.split()
+        words[30] = "different"  # 51 of 61 five-grams shared: Jaccard 0.836
+        copies.append(_chunk(30 + i, " ".join(words)))
+    filings = {c.accession: _filing(c.accession) for c in [*originals, *copies]}
+
+    groups = build_groups([*originals, *copies], filings)
+
+    assert len(groups.members) == 30
+    assert all(groups.group_of[i] == groups.group_of[30 + i] for i in range(30))
+
+
 def test_groups_do_not_depend_on_the_process() -> None:
     code = (
         "from test_dedup import _chunk, _filing, _words;"
