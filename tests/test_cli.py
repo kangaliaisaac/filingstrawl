@@ -2,6 +2,7 @@ import fcntl
 import io
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -9,11 +10,16 @@ from fakes import (
     BODY,
     FakeClock,
     FakeEmbedder,
+    Script,
     ScriptedTransport,
     World,
     fixture_bytes,
     html,
+    last_tool_data,
+    reply,
 )
+from loomcore import ModelRequest
+from loomcore.events import JsonObject
 
 from filingstrawl.cache import FilingLog
 from filingstrawl.cli import run
@@ -505,3 +511,117 @@ def test_index_with_an_embedder_does_not_say_there_are_no_vectors(
     out = run_index(tmp_path)[1]
     assert "no vectors" not in out
     assert "vectors for 1 documents" in out
+
+
+def run_ask(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: Script | None
+) -> tuple[int, str]:
+    searchable(tmp_path)
+    monkeypatch.setattr("filingstrawl.cli.model_from_env", lambda _environ: model)
+    out = io.StringIO()
+    argv = ["ask", "restated", "--index-dir", str(tmp_path / "idx")]
+    argv += ["--cache-dir", str(tmp_path / "cache")]
+    status = run(argv, {}, ScriptedTransport({}), FakeClock(), out)
+    return status, out.getvalue()
+
+
+def finish_with(
+    status: str, cite: bool = False
+) -> Callable[[ModelRequest], JsonObject]:
+    def step(request: ModelRequest) -> JsonObject:
+        hits = last_tool_data(request)["hits"]  # type: ignore[index]
+        ids = [hits[0]["chunk_id"]] if cite else []
+        answer = {"status": status, "answer": "It was restated.", "chunk_ids": ids}
+        return reply(2, "finish", result=answer)
+
+    return step
+
+
+def test_ask_prints_the_answer_and_the_citation_of_each_passage_it_cites(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = Script(
+        [reply(1, "search", query="restated"), finish_with("answered", True)]
+    )
+
+    status, out = run_ask(tmp_path, monkeypatch, model)
+
+    assert status == 0
+    lines = out.splitlines()
+    assert lines[0] == "It was restated."
+    assert "ARCHER-DANIELS-MIDLAND CO, 8-K filed 2024-11-04, Item 4.02" in lines[1]
+    assert lines[2].startswith("    0000007084-24-000002 main.htm, characters ")
+    assert lines[3].strip().startswith("https://www.sec.gov/Archives/")
+    assert (tmp_path / "cache" / "agent" / "spend.jsonl").is_file()
+
+
+def test_ask_says_not_in_the_corpus_and_exits_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = Script([reply(1, "search", query="restated"), finish_with("not_in_corpus")])
+    assert run_ask(tmp_path, monkeypatch, model) == (0, "not in the corpus\n")
+
+
+def test_ask_exits_one_when_the_run_is_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    forged = reply(
+        2, "finish", result={"status": "answered", "answer": "x", "chunk_ids": ["zz"]}
+    )
+    model = Script([reply(1, "search", query="restated"), forged, forged, forged])
+
+    status, out = run_ask(tmp_path, monkeypatch, model)
+
+    assert status == 1
+    assert out.startswith("stopped: no answer")
+
+
+def test_ask_without_a_key_cannot_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_ask(tmp_path, monkeypatch, None) == (2, "")
+    assert "ANTHROPIC_API_KEY is not set" in capsys.readouterr().err
+
+
+def test_ask_without_an_index_says_to_build_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = io.StringIO()
+    argv = ["ask", "q", "--index-dir", str(tmp_path / "none")]
+    assert run(argv, {}, ScriptedTransport({}), FakeClock(), out) == 2
+    assert "run `filingstrawl index` first" in capsys.readouterr().err
+
+
+def test_ask_cannot_start_when_the_spend_folder_does_not_exist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    searchable(tmp_path)
+    model = Script([])
+    monkeypatch.setattr("filingstrawl.cli.model_from_env", lambda _environ: model)
+    argv = ["ask", "restated", "--index-dir", str(tmp_path / "idx")]
+    argv += ["--cache-dir", str(tmp_path / "cache")]
+    argv += ["--spend-file", str(tmp_path / "nowhere" / "spend.jsonl")]
+    out = io.StringIO()
+
+    assert run(argv, {}, ScriptedTransport({}), FakeClock(), out) == 2
+    assert "spend file does not exist" in capsys.readouterr().err
+    assert model.seen == []
+
+
+def test_ask_cannot_start_when_the_query_embedder_does_not_fit_the_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = World()
+    build_index(tmp_path / "idx", world.records, world.cache, FakeEmbedder(dimension=8))
+    monkeypatch.setattr(
+        "filingstrawl.cli.embedder_from_env", lambda _environ: FakeEmbedder(dimension=4)
+    )
+    model = Script([])
+    monkeypatch.setattr("filingstrawl.cli.model_from_env", lambda _environ: model)
+    argv = ["ask", "restated", "--index-dir", str(tmp_path / "idx")]
+    argv += ["--cache-dir", str(tmp_path / "cache")]
+    out = io.StringIO()
+
+    assert run(argv, {}, ScriptedTransport({}), FakeClock(), out) == 2
+    assert "the index was embedded with" in capsys.readouterr().err
+    assert model.seen == []  # no paid call was made

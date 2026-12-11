@@ -1,14 +1,16 @@
-"""The command line: `filingstrawl fetch`, `index` and `search`."""
+"""The command line: `filingstrawl fetch`, `index`, `search` and `ask`."""
 
 import argparse
 import os
 import sys
 import time
+import uuid
 from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import TextIO
 
+from filingstrawl.agent import ANSWERED, STOPPED, AgentResult, ModelPort, run_agent
 from filingstrawl.cache import CorruptFilingLogError, DiskCache, UnsafeNameError
 from filingstrawl.edgar import Filters, InvalidFiltersError, MalformedHistoryError
 from filingstrawl.embed import (
@@ -69,6 +71,16 @@ def _parser() -> argparse.ArgumentParser:
     search.add_argument("--to", dest="end", type=date.fromisoformat)
     search.add_argument("--cache-dir", type=Path, default=Path(".filingstrawl"))
     search.add_argument("--index-dir", type=Path, help="default: <cache-dir>/index")
+    ask = commands.add_parser("ask", help="answer a question with cited passages")
+    ask.add_argument("question")
+    ask.add_argument("--cache-dir", type=Path, default=Path(".filingstrawl"))
+    ask.add_argument("--index-dir", type=Path, help="default: <cache-dir>/index")
+    ask.add_argument(
+        "--spend-file",
+        type=Path,
+        help="the model spend of every run, for the monthly cap; "
+        "default: <cache-dir>/agent/spend.jsonl",
+    )
     return parser
 
 
@@ -141,6 +153,15 @@ def embedder_from_env(environ: Mapping[str, str]) -> Embedder | None:
     return VoyageEmbedder(key, urllib_post, time.sleep) if key else None
 
 
+def model_from_env(environ: Mapping[str, str]) -> ModelPort | None:
+    """The Anthropic model port when a key is set, else None."""
+    if not environ.get("ANTHROPIC_API_KEY", "").strip():
+        return None
+    from loomcore.anthropic import model  # noqa: PLC0415 - the SDK loads only for `ask`
+
+    return model()
+
+
 def _index(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) -> int:
     cache = DiskCache(args.cache_dir)
     root = args.index_dir or args.cache_dir / "index"
@@ -204,6 +225,66 @@ def _search(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) -
     return 0
 
 
+class _CannotStartError(Exception):
+    """`ask` cannot start; the message says what to do."""
+
+
+def _start_ask(
+    args: argparse.Namespace, environ: Mapping[str, str]
+) -> tuple[Searcher, ModelPort, Path, Path]:
+    """Everything a run needs, checked before the first paid model call."""
+    root = args.index_dir or args.cache_dir / "index"
+    index = load_index(root)
+    if index is None:
+        msg = f"no index in {root}; run `filingstrawl index` first"
+        raise _CannotStartError(msg)
+    model = model_from_env(environ)
+    if model is None:
+        raise _CannotStartError("ANTHROPIC_API_KEY is not set; `ask` needs it")
+    folder = args.cache_dir / "agent"
+    folder.mkdir(parents=True, exist_ok=True)
+    spend = args.spend_file or folder / "spend.jsonl"
+    if not spend.parent.is_dir():
+        msg = f"the folder of the spend file does not exist: {spend.parent}"
+        raise _CannotStartError(msg)
+    searcher = Searcher(index, embedder_from_env(environ))
+    try:
+        searcher.check_embedder()
+    except EmbeddingError as error:
+        raise _CannotStartError(str(error)) from error
+    session = folder / f"{uuid.uuid4().hex[:12]}.jsonl"
+    return searcher, model, session, spend
+
+
+def _ask(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) -> int:
+    try:
+        searcher, model, session, spend = _start_ask(args, environ)
+    except _CannotStartError as error:
+        _report(str(error))
+        return 2
+    try:
+        result = run_agent(args.question, searcher, model, session, spend)
+    except EmbeddingError as error:  # the embedding service failed mid-run
+        _report(str(error))
+        return 1
+    return _write_answer(result, searcher, out)
+
+
+def _write_answer(result: AgentResult, searcher: Searcher, out: TextIO) -> int:
+    if result.status == STOPPED:
+        out.write("stopped: no answer (a limit was reached or the result failed)\n")
+        return 1
+    out.write(f"{result.answer}\n")
+    if result.status == ANSWERED:
+        for chunk_id in result.chunk_ids:
+            c = searcher.get_passage(chunk_id).citation
+            out.write(f"  [{chunk_id}] {c.company}, {c.form} filed {c.filed}")
+            out.write(f", {c.section}\n")
+            out.write(f"    {c.accession} {c.document}, ")
+            out.write(f"characters {c.start} to {c.end}\n    {c.url}\n")
+    return 0
+
+
 def run(
     argv: Sequence[str],
     environ: Mapping[str, str],
@@ -218,10 +299,9 @@ def run(
     """
     args = _parser().parse_args(argv)
     try:
-        if args.command == "index":
-            return _index(args, environ, out)
-        if args.command == "search":
-            return _search(args, environ, out)
+        handler = {"index": _index, "search": _search, "ask": _ask}.get(args.command)
+        if handler is not None:
+            return handler(args, environ, out)
         return _fetch(args, environ, transport, clock, out)
     except (CorruptFilingLogError, OSError) as error:
         _report(str(error))

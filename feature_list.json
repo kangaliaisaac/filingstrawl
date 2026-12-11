@@ -165,7 +165,7 @@
     "title": "Baseline gate in CI",
     "spec": "8 In CI",
     "acceptance": "`dev` recall@10 or precision@5 more than 0.02 below `evals/baseline.json`, or citation correctness below 1.0, fails the build; `test` scores are reported and gate nothing",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f22",
@@ -173,7 +173,7 @@
     "title": "Agent tools and the citation check",
     "spec": "7",
     "acceptance": "the three functions are registered as read-only loomcore tools; an unretrieved chunk id, an `answered` result with no id, and a `not_in_corpus` or `stopped` result with any are rejected",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f23",
@@ -181,7 +181,7 @@
     "title": "Agent limits and the scripted-model eval",
     "spec": "7, 8",
     "acceptance": "the per-run cap, monthly cap, turn limit and `search`-call cap have defaults and cannot be switched off; a scripted run that hits each of them ends `stopped` with no answer; a scripted passage that holds an instruction is not obeyed; the month's spend persists in a store passed in; `filingstrawl ask` runs it; a scripted run finishes with valid citations and says `not in the corpus` for an unanswerable question",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f24",
