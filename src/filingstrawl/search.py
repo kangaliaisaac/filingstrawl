@@ -9,8 +9,7 @@ from filingstrawl.chunk import Chunk
 from filingstrawl.edgar import Filing, document_url
 from filingstrawl.embed import Embedder, EmbeddingError
 from filingstrawl.index import Index
-from filingstrawl.rank import Cosine, bm25, fuse, top_k
-from filingstrawl.scoring import Shown
+from filingstrawl.rank import Cosine, bm25, collapse_top_k, fuse, top_k
 
 BM25 = "bm25"
 EMBEDDINGS = "embeddings"
@@ -69,13 +68,8 @@ class Hit:
     chunk: Chunk
     score: float
     citation: Citation
-    also_in: tuple[str, ...] = ()  # the other places the same passage appears (card 07)
-
-    def shown(self) -> Shown:
-        """The hit as the eval scores it: the text and the span its citation gives."""
-        c = self.chunk
-        span = (self.citation.start, self.citation.end)
-        return Shown(c.accession, c.document, c.text, *span, c.fingerprint)
+    group: int  # the number of the chunk's group of near-duplicates (spec section 6)
+    also_in: tuple[str, ...] = ()  # ids of the other members that pass the filters
 
 
 @dataclass(frozen=True)
@@ -147,9 +141,18 @@ class Searcher:
             raise EmbeddingError(msg)
 
     def search(
-        self, query: str, k: int, filters: SearchFilters | None = None
+        self,
+        query: str,
+        k: int,
+        filters: SearchFilters | None = None,
+        *,
+        collapse: bool = True,
     ) -> SearchResult:
-        """The k best passages for a query, and which rankers produced them."""
+        """The k best passages for a query, and which rankers produced them.
+
+        Near-duplicate passages come back once, as their best member, with the others
+        in `also_in`; `collapse=False` returns every passage (the eval compares).
+        """
         index = self._index
         candidates = self._candidates(filters)
         rankings = [[p for p, _ in bm25(index, query, candidates)]]
@@ -162,10 +165,23 @@ class Searcher:
             )
             rankers.append(EMBEDDINGS)
         scores = fuse(rankings)
-        best = top_k(scores, k, lambda p: index.chunks[p].id)
+        chunk_at = index.chunks.__getitem__
+        found = (
+            collapse_top_k(
+                scores, k, index.groups, set(candidates), lambda p: chunk_at(p).id
+            )
+            if collapse
+            else [(p, ()) for p in top_k(scores, k, lambda p: chunk_at(p).id)]
+        )
         hits = tuple(
-            Hit(index.chunks[p], scores[p], self._citation(index.chunks[p]))
-            for p in best
+            Hit(
+                chunk_at(p),
+                scores[p],
+                self._citation(chunk_at(p)),
+                index.groups.group_of[p],
+                tuple(chunk_at(q).id for q in others),
+            )
+            for p, others in found
         )
         return SearchResult(hits, tuple(rankers))
 

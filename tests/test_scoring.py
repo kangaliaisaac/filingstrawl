@@ -12,6 +12,8 @@ from filingstrawl.scoring import (
     Shown,
     Span,
     by_group,
+    carriers_of,
+    covers,
     evaluate,
     holds,
     load_questions,
@@ -29,9 +31,25 @@ Q1 = "w010 w011 w012 w013"  # characters 50 to 69
 Q2 = "w150 w151 w152 w153"  # characters 750 to 769
 
 
-def shown(start: int, end: int, *, text: str | None = None, doc=DOC) -> Shown:  # type: ignore[no-untyped-def]  # noqa: ANN001
+def shown(
+    start: int,
+    end: int,
+    *,
+    text: str | None = None,
+    doc: tuple[str, str] = DOC,
+    group: int | None = None,
+) -> Shown:
     body = TEXT[start:end] if text is None else text
-    return Shown(doc[0], doc[1], body, start, end, fingerprint(body))
+    same_text_same_group = int(fingerprint(body)[:8], 16)
+    return Shown(
+        doc[0],
+        doc[1],
+        body,
+        start,
+        end,
+        fingerprint(body),
+        same_text_same_group if group is None else group,
+    )
 
 
 def span(start: int, end: int) -> Span:
@@ -153,12 +171,66 @@ def test_recall_counts_only_what_the_top_k_hold() -> None:
     assert metrics.mrr == 1.0
 
 
-def test_a_question_with_no_relevant_hit_scores_zero_and_no_hits_scores_zero() -> None:
+def test_no_relevant_hit_scores_zero_and_no_hits_scores_zero_but_citations() -> None:
     assert score_question([span(50, 69)], [shown(0, 40)], TEXTS).mrr == 0.0
     nothing = score_question([span(50, 69)], [], TEXTS)
     assert nothing == Metrics(
         0.0, 0.0, 0.0, 0.0, 1.0, 0.0
     )  # no hit is no wrong citation
+
+
+OTHER = ("0000007084-25-000001", "main.htm")
+
+
+def test_a_chunk_of_another_document_in_the_group_holds_the_quote_it_contains() -> None:
+    spans = [span(50, 69)]
+    chunks = [shown(45, 75, group=7), shown(0, 40, group=8)]
+    carriers = carriers_of(spans, chunks, TEXTS)
+    same_words = shown(45, 75, doc=OTHER, group=7, text=TEXT[45:75].upper() + " more")
+    other_words = shown(45, 75, doc=OTHER, group=7, text="something else entirely")
+    elsewhere = shown(45, 75, doc=OTHER, group=9, text=TEXT[45:75])
+    same_document = shown(0, 40, group=7)
+
+    def relevant(hit: Shown) -> bool:
+        return covers(hit, spans[0], carriers)
+
+    assert relevant(same_words)  # its own text holds what the first chunk covers
+    assert not relevant(other_words)  # same group, but not that passage
+    assert not relevant(elsewhere)  # right words, another group
+    assert not relevant(same_document)  # the rule is for chunks of another document
+
+
+def test_the_cross_document_rule_lifts_recall_and_precision() -> None:
+    chunks = [shown(45, 75, group=7)]
+    carriers = carriers_of([span(50, 69)], chunks, TEXTS)
+    copy = shown(45, 75, doc=OTHER, group=7, text=TEXT[45:75])
+
+    plain = score_question([span(50, 69)], [copy], TEXTS)
+    with_groups = score_question([span(50, 69)], [copy], TEXTS, carriers)
+
+    assert (plain.recall_5, with_groups.recall_5) == (0.0, 1.0)
+    assert (plain.mrr, with_groups.mrr) == (0.0, 1.0)
+
+
+def test_a_duplicate_is_a_repeat_of_a_higher_hit_by_fingerprint_or_near_copy() -> None:
+    boiler = " ".join(f"word{i}" for i in range(40)) + " in 2022"
+    moved = boiler.replace("2022", "2023")  # a new year: a near-duplicate
+    hits = [
+        shown(45, 75, text=boiler),
+        shown(0, 40),
+        shown(100, 140, text=boiler),  # the same text
+        shown(200, 240, text=moved),  # the same boilerplate a year on
+    ]
+    assert score_question([span(50, 69)], hits, TEXTS).duplicate_rate_10 == 2 / 4
+
+
+def test_a_short_passage_repeated_is_a_duplicate_by_fingerprint() -> None:
+    hits = [
+        shown(0, 10, text="Item 1."),
+        shown(0, 5, text="Other"),
+        shown(5, 15, text="item  1."),
+    ]
+    assert score_question([span(50, 69)], hits, TEXTS).duplicate_rate_10 == 1 / 3
 
 
 def test_precision_is_over_five_even_when_fewer_hits_come_back() -> None:
@@ -190,7 +262,7 @@ def test_unanswerable_questions_are_left_out_of_the_retrieval_scores() -> None:
         asked.append(q.id)
         return [shown(45, 75)] if q.id == "q1" else [shown(745, 775)]
 
-    scores = evaluate(questions, TEXTS, search)
+    scores = evaluate(questions, TEXTS, search, [])
 
     assert [s.id for s in scores] == ["q1", "q3"]
     assert asked == ["q1", "q3"]  # the unanswerable question is not even searched

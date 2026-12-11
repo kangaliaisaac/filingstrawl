@@ -202,7 +202,6 @@ def test_a_hit_carries_an_exact_citation() -> None:
     assert c.extractor_version == "1"
     text = index.texts[(c.accession, c.document)]
     assert text[c.start : c.end] == hit.chunk.text
-    assert hit.shown().text == text[c.start : c.end]
 
 
 def test_the_citation_names_the_extractor_that_made_the_index_not_the_code() -> None:
@@ -235,3 +234,51 @@ def test_the_filings_indexed_are_listed_oldest_first_and_can_be_filtered() -> No
 def test_an_empty_index_searches_to_nothing() -> None:
     assert Searcher(corpus([])).search("anything", 5).hits == ()
     assert corpus_identity("query").input_type == "query"
+
+
+REPEATS = [
+    "the annual report describes restated results",
+    "a quarterly filing about something unrelated entirely",
+    "THE ANNUAL REPORT  describes restated results",
+    "the annual report describes restated results",
+]
+
+
+def test_a_search_returns_each_group_once_and_lists_the_others() -> None:
+    index = corpus(REPEATS)
+    searcher = Searcher(index)
+
+    hits = searcher.search("annual report restated", 10).hits
+
+    assert len(hits) == 1  # the only other chunk matches no query word
+    (hit,) = hits
+    assert hit.chunk.text == REPEATS[0]
+    assert hit.also_in == (index.chunks[2].id, index.chunks[3].id)
+    assert hit.group == index.groups.group_of[0]
+
+
+def test_collapsing_off_returns_every_passage() -> None:
+    result = Searcher(corpus(REPEATS)).search("annual report", 10, collapse=False)
+    assert len(result.hits) == 3
+    assert all(h.also_in == () for h in result.hits)
+
+
+def test_a_filter_decides_which_members_are_listed_and_which_is_the_hit() -> None:
+    base = filing("0000000000-00-000000")
+    filings = [
+        replace(base, form="10-K", filed=date(2023, 1, 5)),
+        replace(base, form="10-Q", filed=date(2024, 1, 5)),
+        replace(base, form="10-Q", filed=date(2025, 1, 5)),
+    ]
+    index = corpus(["same restated words"] * 3, filings=filings)
+    searcher = Searcher(index)
+
+    everything = searcher.search("restated", 5).hits
+    only_q = searcher.search("restated", 5, SearchFilters(forms=frozenset({"10-Q"})))
+
+    assert len(everything) == 1
+    assert everything[0].chunk.id == index.chunks[0].id  # the group starts there
+    assert everything[0].also_in == (index.chunks[1].id, index.chunks[2].id)
+    (hit,) = only_q.hits
+    assert hit.chunk.id == index.chunks[1].id  # the 10-K does not pass the filter
+    assert hit.also_in == (index.chunks[2].id,)

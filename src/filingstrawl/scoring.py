@@ -8,9 +8,11 @@ the quote when it covers enough of that span.
 import json
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+
+from filingstrawl.dedup import analyse, same_passage
 
 HOLD_CHARACTERS = (
     40  # deliberate: a split long quote still counts for a chunk with this much
@@ -59,6 +61,7 @@ class Shown:
     start: int
     end: int
     fingerprint: str
+    group: int  # the group of near-duplicates the passage belongs to (spec section 6)
 
 
 @dataclass(frozen=True)
@@ -68,7 +71,7 @@ class Metrics:
     precision_5: float
     mrr: float
     citation_correctness: float
-    duplicate_rate_10: float  # with collapsing off; card 07 reports it on as well
+    duplicate_rate_10: float  # share of the top 10 that duplicate a higher hit
 
 
 @dataclass(frozen=True)
@@ -168,35 +171,78 @@ def holds(shown: Shown, span: Span) -> bool:
     return 2 * overlap >= span.end - span.start or overlap >= HOLD_CHARACTERS
 
 
+Carriers = Mapping[Span, Sequence[tuple[int, str]]]
+
+
+def carriers_of(
+    spans: Sequence[Span],
+    chunks: Sequence[Shown],
+    texts: Mapping[tuple[str, str], str],
+) -> Carriers:
+    """For each quote, the groups of the chunks that hold it and the part of the quote
+    each one covers (in the folded form of `normalise`)."""
+    found: dict[Span, list[tuple[int, str]]] = {}
+    for span in spans:
+        text = texts[(span.accession, span.document)]
+        for chunk in chunks:
+            if holds(chunk, span):
+                part = text[max(chunk.start, span.start) : min(chunk.end, span.end)]
+                item = (chunk.group, normalise(part)[0])
+                found.setdefault(span, [])
+                if item not in found[span]:
+                    found[span].append(item)
+    return found
+
+
+def covers(hit: Shown, span: Span, carriers: Carriers) -> bool:
+    """Whether the hit holds the quote: itself or, for a chunk of another document,
+    by being in the group of a chunk that holds it and containing the part it covers."""
+    if holds(hit, span):
+        return True
+    if (hit.accession, hit.document) == (span.accession, span.document):
+        return False
+    text = normalise(hit.text)[0]
+    return any(
+        hit.group == group and part in text for group, part in carriers.get(span, ())
+    )
+
+
 def _share(count: int, total: int) -> float:
     return count / total if total else 0.0
 
 
-def _recall(top: Sequence[Shown], spans: Sequence[Span]) -> float:
-    return _share(sum(any(holds(s, span) for s in top) for span in spans), len(spans))
+def _recall(top: Sequence[Shown], spans: Sequence[Span], carriers: Carriers) -> float:
+    held = sum(any(covers(s, span, carriers) for s in top) for span in spans)
+    return _share(held, len(spans))
 
 
 def score_question(
     spans: Sequence[Span],
     hits: Sequence[Shown],
     texts: Mapping[tuple[str, str], str],
+    carriers: Carriers | None = None,
 ) -> Metrics:
     """The metrics of one answerable question; `hits` are in rank order."""
-    relevant = [any(holds(hit, span) for span in spans) for hit in hits]
+    carriers = carriers or {}
+    relevant = [any(covers(hit, span, carriers) for span in spans) for hit in hits]
     first = next((rank for rank, ok in enumerate(relevant, start=1) if ok), None)
     top_five, top_ten = hits[:5], hits[:10]
-    seen: set[str] = set()
-    duplicates = 0
-    for hit in top_ten:
-        duplicates += hit.fingerprint in seen
-        seen.add(hit.fingerprint)
+    analysed = [analyse(hit.text) for hit in top_ten]
+    duplicates = sum(
+        any(
+            hit.fingerprint == top_ten[i].fingerprint
+            or same_passage(analysed[i], analysed[rank])
+            for i in range(rank)
+        )
+        for rank, hit in enumerate(top_ten)
+    )
     exact = sum(
         hit.text == texts.get((hit.accession, hit.document), "")[hit.start : hit.end]
         for hit in hits
     )
     return Metrics(
-        recall_5=_recall(top_five, spans),
-        recall_10=_recall(top_ten, spans),
+        recall_5=_recall(top_five, spans, carriers),
+        recall_10=_recall(top_ten, spans, carriers),
         precision_5=sum(relevant[:5]) / 5,
         mrr=1 / first if first else 0.0,
         citation_correctness=exact / len(hits) if hits else 1.0,
@@ -228,15 +274,30 @@ def evaluate(
     questions: Sequence[Question],
     texts: Mapping[tuple[str, str], str],
     search: Callable[[Question], Sequence[Shown]],
+    chunks: Sequence[Shown],
 ) -> list[QuestionScore]:
-    """Score the answerable questions (unanswerable ones test the agent)."""
+    """Score the answerable questions (unanswerable ones test the agent). `chunks` are
+    all the chunks of the corpus, for the cross-document rule of spec section 8."""
     scores = []
     for question in questions:
         if question.category == UNANSWERABLE:
             continue
         spans = locate_evidence(question, texts)
-        metrics = score_question(spans, search(question), texts)
+        carriers = carriers_of(spans, chunks, texts)
+        metrics = score_question(spans, search(question), texts, carriers)
         scores.append(
             QuestionScore(question.id, question.category, question.split, metrics)
         )
     return scores
+
+
+def summarise(scores: Sequence[QuestionScore]) -> dict[str, Any]:
+    """The report of a set of scores: the question count, overall and by category."""
+    return {
+        "questions": len(scores),
+        "overall": asdict(mean_metrics(scores)),
+        "by_category": {
+            name: asdict(metrics)
+            for name, metrics in by_group(scores, lambda s: s.category).items()
+        },
+    }

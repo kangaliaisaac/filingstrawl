@@ -1,13 +1,20 @@
 import errno
 import fcntl
 import os
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
 import pytest
 from fakes import BODY, FakeEmbedder, World, filing, html
 
+from filingstrawl import dedup
 from filingstrawl import index as index_module
 from filingstrawl.cache import FilingRecord
+from filingstrawl.chunk import Chunk
+from filingstrawl.dedup import Groups
+from filingstrawl.edgar import Filing
 from filingstrawl.embed import EmbeddingError, TokenCeilingError
 from filingstrawl.index import (
     BuildInProgressError,
@@ -135,6 +142,94 @@ def test_unchanged_documents_are_not_extracted_again(
     )
     third = build_index(tmp_path, world.records, world.cache)
     assert (extractions.count, third.reused) == (4, 2)  # only the changed document
+
+
+def test_the_groups_are_stored_with_the_index_and_the_manifest_names_their_version(
+    tmp_path: Path, world: World
+) -> None:
+    world.add("0000007084-24-000003", html("Cover", "Item 2.02 Results", BODY))
+    built = build_index(tmp_path, world.records, world.cache).index
+
+    assert built.manifest.dedup_version == dedup.DEDUP_VERSION
+    assert (built.directory / "groups.json").is_file()
+    assert any(len(group) > 1 for group in built.groups.members)  # the repeated body
+    assert load_index(tmp_path) == built
+
+
+def test_an_index_made_before_groups_existed_gets_its_groups_when_loaded(
+    tmp_path: Path, world: World
+) -> None:
+    built = build_index(tmp_path, world.records, world.cache).index
+    (built.directory / "groups.json").unlink()
+    manifest = built.directory / "manifest.json"
+    # what card 05 wrote: the version slot was there and empty
+    manifest.write_text(
+        manifest.read_text().replace('"dedup_version": "1"', '"dedup_version": null')
+    )
+
+    loaded = load_index(tmp_path)
+
+    assert loaded is not None
+    assert loaded.groups == built.groups
+    assert loaded.manifest.dedup_version is None
+
+
+def test_groups_made_by_an_older_dedup_version_are_derived_again_when_loaded(
+    tmp_path: Path, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build_index(tmp_path, world.records, world.cache)
+    derived: list[int] = []
+    real = dedup.build_groups
+
+    def spy(chunks: Sequence[Chunk], filings: Mapping[str, Filing]) -> Groups:
+        derived.append(1)
+        return real(chunks, filings)
+
+    monkeypatch.setattr(index_module, "build_groups", spy)
+    assert load_index(tmp_path) is not None
+    assert derived == []  # the stored groups match this code's version
+
+    monkeypatch.setattr(index_module, "DEDUP_VERSION", "2")
+    assert load_index(tmp_path) is not None
+    assert derived == [1]
+
+
+def test_a_new_dedup_version_derives_the_groups_again_and_nothing_else(
+    tmp_path: Path, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    extractions = Extractions(monkeypatch)
+    embedder = FakeEmbedder()
+    first = build_index(tmp_path, world.records, world.cache, embedder)
+    embedded, extracted = len(embedder.embedded), extractions.count
+
+    monkeypatch.setattr(index_module, "DEDUP_VERSION", "2")
+    second = build_index(tmp_path, world.records, world.cache, embedder)
+
+    assert second.index.manifest.dedup_version == "2"
+    assert second.index.chunks == first.index.chunks
+    assert (second.reused, extractions.count) == (3, extracted)
+    assert len(embedder.embedded) == embedded
+
+
+def test_an_older_filing_added_later_starts_the_group_it_shares(
+    tmp_path: Path, world: World
+) -> None:
+    world.add("0000007084-24-000003", html("Cover", "Item 2.02 Results", BODY))
+    newer = build_index(tmp_path, world.records, world.cache).index
+    start = newer.chunks[newer.groups.members[0][0]].accession
+
+    older = filing("0000007084-25-000009")
+    world.cache.put(
+        older.accession, "main.htm", html("Cover", "Item 2.02 Results", BODY)
+    )
+    world.records.append(
+        FilingRecord(replace(older, filed=date(2023, 1, 5)), ("main.htm",))
+    )
+    rebuilt = build_index(tmp_path, world.records, world.cache).index
+
+    starts = {rebuilt.chunks[group[0]].accession for group in rebuilt.groups.members}
+    assert start != older.accession
+    assert older.accession in starts
 
 
 def test_a_new_extractor_or_chunker_version_rebuilds_everything(

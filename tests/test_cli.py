@@ -5,7 +5,15 @@ import os
 from pathlib import Path
 
 import pytest
-from fakes import FakeClock, FakeEmbedder, ScriptedTransport, World, fixture_bytes
+from fakes import (
+    BODY,
+    FakeClock,
+    FakeEmbedder,
+    ScriptedTransport,
+    World,
+    fixture_bytes,
+    html,
+)
 
 from filingstrawl.cache import FilingLog
 from filingstrawl.cli import run
@@ -387,6 +395,21 @@ def run_search(
     argv = ["search", *args, "--index-dir", str(index_dir)]
     status = run(argv, environ or {}, ScriptedTransport({}), FakeClock(), out)
     return status, out.getvalue()
+
+
+def test_search_prints_where_else_a_collapsed_passage_appears(tmp_path: Path) -> None:
+    world = World()
+    world.add(
+        "0000007084-24-000003", html("Item 4.02 Non-Reliance", "restated " + BODY)
+    )
+    build_index(tmp_path / "idx", world.records, world.cache)
+
+    status, out = run_search(tmp_path / "idx", "restated", "--k", "5")
+
+    assert status == 0
+    assert out.count("restated") >= 1
+    assert "also in: 0000007084-24-000003/main.htm@" in out
+    assert out.count(". [") == 1  # one hit for the two identical passages
 
 
 def test_search_prints_ranked_passages_with_citations_and_the_rankers(
