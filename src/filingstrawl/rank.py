@@ -8,9 +8,10 @@ chunk id, so a query over one index always gives the same lists.
 import heapq
 import math
 from array import array
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 
+from filingstrawl.dedup import Groups
 from filingstrawl.index import Index
 from filingstrawl.inverted import tokenize
 
@@ -96,3 +97,32 @@ def top_k(
 ) -> list[int]:
     """The k best positions by score, ties by chunk id; a heap, not a full sort."""
     return heapq.nsmallest(k, scores, key=lambda p: (-scores[p], chunk_id(p)))
+
+
+def collapse_top_k(
+    scores: Mapping[int, float],
+    k: int,
+    groups: Groups,
+    allowed: Collection[int],
+    chunk_id: Callable[[int], str],
+) -> list[tuple[int, tuple[int, ...]]]:
+    """The k best groups, each as its best-scoring member and the other members that
+    pass the filters (`allowed`); ties between members and between groups go to the
+    smaller chunk id. A heap over the groups, keyed by the best member's score."""
+
+    def order(position: int) -> tuple[float, str]:
+        return -scores[position], chunk_id(position)
+
+    best: dict[int, int] = {}
+    for position in scores:
+        group = groups.group_of[position]
+        if group not in best or order(position) < order(best[group]):
+            best[group] = position
+    winners = heapq.nsmallest(k, best.values(), key=order)
+    return [
+        (
+            winner,
+            tuple(p for p in groups.others(winner) if p in allowed),
+        )
+        for winner in winners
+    ]

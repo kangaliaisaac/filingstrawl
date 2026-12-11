@@ -4,8 +4,9 @@ import pytest
 from fakes import corpus, vec
 
 from filingstrawl.chunk import fingerprint
+from filingstrawl.dedup import Groups
 from filingstrawl.index import Index
-from filingstrawl.rank import Cosine, bm25, fuse, top_k
+from filingstrawl.rank import Cosine, bm25, collapse_top_k, fuse, top_k
 
 DOCS = [
     "apple apple banana",  # 3 words
@@ -152,3 +153,32 @@ def test_top_k_breaks_ties_by_chunk_id_and_returns_fewer_when_there_are_fewer() 
     assert top_k(scores, 10, ids.__getitem__) == [1, 2, 0, 3]
     assert top_k(scores, 0, ids.__getitem__) == []
     assert top_k({}, 5, str) == []
+
+
+def test_a_group_comes_back_once_at_its_best_members_rank() -> None:
+    groups = Groups.from_members([[0, 2, 4], [1], [3]])  # 0, 2 and 4 are one passage
+    scores = {0: 0.4, 1: 0.9, 2: 0.8, 3: 0.5, 4: 0.1}
+    ids = {p: f"c{p}" for p in range(5)}
+
+    found = collapse_top_k(scores, 3, groups, set(range(5)), ids.__getitem__)
+
+    assert found == [(1, ()), (2, (0, 4)), (3, ())]  # 2 is the best of its group
+
+
+def test_members_that_fail_the_filters_are_neither_the_hit_nor_listed() -> None:
+    groups = Groups.from_members([[0, 1, 2]])
+    scores = {1: 0.5, 2: 0.4}  # chunk 0 was filtered out, so it is not ranked
+    found = collapse_top_k(scores, 5, groups, {1, 2}, str)
+    assert found == [(1, (2,))]
+
+
+def test_equal_group_scores_and_equal_members_are_broken_by_chunk_id() -> None:
+    groups = Groups.from_members([[0, 1], [2, 3]])
+    scores = {0: 1.0, 1: 1.0, 2: 1.0, 3: 1.0}
+    ids = {0: "d", 1: "c", 2: "b", 3: "a"}
+
+    found = collapse_top_k(scores, 2, groups, set(scores), ids.__getitem__)
+
+    assert [position for position, _ in found] == [3, 1]  # a, then c
+    assert collapse_top_k(scores, 2, groups, set(scores), ids.__getitem__) == found
+    assert collapse_top_k(scores, 0, groups, set(scores), str) == []

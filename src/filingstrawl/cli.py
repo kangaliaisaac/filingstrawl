@@ -198,6 +198,8 @@ def _search(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) -
         out.write(f"{rank}. [{hit.score:.4f}] {headline}\n")
         out.write(f"   {c.accession} {c.document}, characters {c.start} to {c.end}\n")
         out.write(f"   {c.url}\n   {' '.join(hit.chunk.text.split())[:300]}\n")
+        if hit.also_in:
+            out.write(f"   also in: {', '.join(hit.also_in)}\n")
     out.write(f"rankers: {', '.join(result.rankers)}\n")
     return 0
 

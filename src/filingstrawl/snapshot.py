@@ -23,7 +23,7 @@ from filingstrawl.cache import (
     record_from_json,
     record_to_json,
 )
-from filingstrawl.chunk import CHUNKER_VERSION, fingerprint
+from filingstrawl.chunk import CHUNKER_VERSION, Chunk, fingerprint
 from filingstrawl.embed import (
     Embedder,
     EmbeddingError,
@@ -207,9 +207,14 @@ def make_snapshot(
 
 
 def evaluate_snapshot(
-    snap: Snapshot, questions: Sequence[Question], *, embeddings: bool
+    snap: Snapshot,
+    questions: Sequence[Question],
+    *,
+    embeddings: bool,
+    collapse: bool = True,
 ) -> list[QuestionScore]:
-    """Score the questions on the snapshot, with BM25 only or with embeddings fused in.
+    """Score the questions on the snapshot, with BM25 only or with embeddings fused in,
+    and with near-duplicate passages collapsed or not.
 
     The embeddings run on the recorded vectors, so this needs no network and no key.
     """
@@ -217,7 +222,28 @@ def evaluate_snapshot(
 
     def search(question: Question) -> list[Shown]:
         filters = SearchFilters.from_json(question.filters)
-        result = searcher.search(question.text, DEFAULT_K, filters)
-        return [hit.shown() for hit in result.hits]
+        result = searcher.search(question.text, DEFAULT_K, filters, collapse=collapse)
+        return [
+            _shown(hit.chunk, hit.citation.start, hit.citation.end, hit.group)
+            for hit in result.hits
+        ]
 
-    return evaluate(questions, snap.texts, search)
+    index = snap.index
+    everything = [
+        _shown(c, c.start, c.end, index.groups.group_of[p])
+        for p, c in enumerate(index.chunks)
+    ]
+    return evaluate(questions, snap.texts, search, everything)
+
+
+def _shown(chunk: Chunk, start: int, end: int, group: int) -> Shown:
+    """A passage as the eval scores it: its text and the span a citation gives."""
+    return Shown(
+        chunk.accession,
+        chunk.document,
+        chunk.text,
+        start,
+        end,
+        chunk.fingerprint,
+        group,
+    )

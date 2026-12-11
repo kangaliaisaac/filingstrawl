@@ -2,8 +2,8 @@
 network and no key. A missing snapshot fails them (evals/build_snapshot.py makes it)."""
 
 import json
-from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -11,7 +11,7 @@ from filingstrawl.scoring import (
     UNANSWERABLE,
     load_questions,
     locate_evidence,
-    mean_metrics,
+    summarise,
 )
 from filingstrawl.snapshot import evaluate_snapshot, load_snapshot
 
@@ -37,13 +37,24 @@ def test_every_evidence_quote_is_found_exactly_once_in_the_snapshot() -> None:
     assert all(s.end > s.start for s in spans)
 
 
-@pytest.mark.parametrize("embeddings", [False, True])
-def test_the_dev_and_test_questions_score_with_perfect_citations(
-    embeddings: bool,
+CONFIGURATIONS = {
+    "bm25": (False, False),
+    "fused": (True, False),
+    "bm25_collapsed": (False, True),
+    "fused_collapsed": (True, True),
+}
+
+
+@pytest.mark.parametrize("name", CONFIGURATIONS)
+def test_the_dev_and_test_questions_score_as_recorded_with_perfect_citations(
+    name: str,
 ) -> None:
+    embeddings, collapse = CONFIGURATIONS[name]
     snap = load_snapshot(SNAPSHOT)
     questions = load_questions(EVALS / "questions.jsonl")
-    scores = evaluate_snapshot(snap, questions, embeddings=embeddings)
+    scores = evaluate_snapshot(
+        snap, questions, embeddings=embeddings, collapse=collapse
+    )
 
     assert len(scores) == 56  # the four unanswerable questions are left out
     assert {s.id for s in scores}.isdisjoint(
@@ -51,9 +62,19 @@ def test_the_dev_and_test_questions_score_with_perfect_citations(
     )
     assert all(s.metrics.citation_correctness == 1.0 for s in scores)
     recorded = json.loads((EVALS / "scores.json").read_text())
-    name = "fused" if embeddings else "bm25"
     for split in ("dev", "test"):
-        mine = [s for s in scores if s.split == split]
-        assert asdict(mean_metrics(mine)) == pytest.approx(
-            recorded[name][split]["overall"]
-        ), "evals/scores.json is stale: run evals/score.py"
+        mine = summarise([s for s in scores if s.split == split])
+        assert _flat(mine) == pytest.approx(_flat(recorded[name][split])), (
+            "evals/scores.json is stale: run evals/score.py"
+        )
+
+
+def _flat(report: dict[str, Any], prefix: str = "") -> dict[str, float]:
+    """A nested report as one flat map, so `approx` can compare it."""
+    flat: dict[str, float] = {}
+    for key, value in report.items():
+        if isinstance(value, dict):
+            flat.update(_flat(value, f"{prefix}{key}."))
+        else:
+            flat[f"{prefix}{key}"] = value
+    return flat

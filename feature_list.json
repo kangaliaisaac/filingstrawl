@@ -157,7 +157,7 @@
     "title": "Collapsed hits",
     "spec": "5, 6",
     "acceptance": "a search returns each group once at its best member's rank, with the other members listed after filters; the duplicate rate is lower with collapsing on; the `dev` scores for BM25 alone and with embeddings are re-recorded with collapsing on and the decision on embeddings is confirmed; top-k is a heap over groups keyed by the best member's fused score, ties by that member's chunk id; the cross-document holds rule of spec section 8 (a chunk of another document in the same group holds a quote when its own text contains the part the first chunk covers) uses the same normalised form, and duplicate rate@10 is reported with collapsing on as well as off",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f21",
