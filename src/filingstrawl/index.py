@@ -165,9 +165,11 @@ def load_index(root: Path) -> Index | None:
     }
     lengths = json.loads((directory / "lengths.json").read_text())
     stored = directory / "groups.json"  # an index made before card 07 has none
+    # groups made by other rules than this code's are derived again, not trusted
+    current = stored.is_file() and manifest.dedup_version == DEDUP_VERSION
     groups = (
         Groups.from_json(stored.read_text())
-        if stored.is_file()
+        if current
         else build_groups(chunks, filings)
     )
     return Index(

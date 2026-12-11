@@ -1,6 +1,7 @@
 import errno
 import fcntl
 import os
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -11,6 +12,9 @@ from fakes import BODY, FakeEmbedder, World, filing, html
 from filingstrawl import dedup
 from filingstrawl import index as index_module
 from filingstrawl.cache import FilingRecord
+from filingstrawl.chunk import Chunk
+from filingstrawl.dedup import Groups
+from filingstrawl.edgar import Filing
 from filingstrawl.embed import EmbeddingError, TokenCeilingError
 from filingstrawl.index import (
     BuildInProgressError,
@@ -168,6 +172,26 @@ def test_an_index_made_before_groups_existed_gets_its_groups_when_loaded(
     assert loaded is not None
     assert loaded.groups == built.groups
     assert loaded.manifest.dedup_version is None
+
+
+def test_groups_made_by_an_older_dedup_version_are_derived_again_when_loaded(
+    tmp_path: Path, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build_index(tmp_path, world.records, world.cache)
+    derived: list[int] = []
+    real = dedup.build_groups
+
+    def spy(chunks: Sequence[Chunk], filings: Mapping[str, Filing]) -> Groups:
+        derived.append(1)
+        return real(chunks, filings)
+
+    monkeypatch.setattr(index_module, "build_groups", spy)
+    assert load_index(tmp_path) is not None
+    assert derived == []  # the stored groups match this code's version
+
+    monkeypatch.setattr(index_module, "DEDUP_VERSION", "2")
+    assert load_index(tmp_path) is not None
+    assert derived == [1]
 
 
 def test_a_new_dedup_version_derives_the_groups_again_and_nothing_else(
