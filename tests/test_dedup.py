@@ -13,14 +13,24 @@ from filingstrawl.dedup import (
     BANDS,
     ROWS,
     Groups,
+    analyse,
     build_groups,
     figures,
-    jaccard,
-    near_duplicate,
+    same_passage,
     shingles,
     signature,
 )
 from filingstrawl.edgar import Filing
+
+
+def jaccard(first: str, second: str) -> float:
+    a, b = shingles(first), shingles(second)
+    return len(a & b) / len(a | b) if a | b else 0.0
+
+
+def near_duplicate(first: str, second: str) -> bool:
+    return same_passage(analyse(first), analyse(second))
+
 
 TEXTS = ["alpha beta", "gamma delta", "ALPHA   beta", "alpha beta"]
 

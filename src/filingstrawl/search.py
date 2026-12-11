@@ -165,21 +165,21 @@ class Searcher:
             )
             rankers.append(EMBEDDINGS)
         scores = fuse(rankings)
-        chunk_id = index.chunks.__getitem__
+        chunk_at = index.chunks.__getitem__
         found = (
             collapse_top_k(
-                scores, k, index.groups, set(candidates), lambda p: chunk_id(p).id
+                scores, k, index.groups, set(candidates), lambda p: chunk_at(p).id
             )
             if collapse
-            else [(p, ()) for p in top_k(scores, k, lambda p: chunk_id(p).id)]
+            else [(p, ()) for p in top_k(scores, k, lambda p: chunk_at(p).id)]
         )
         hits = tuple(
             Hit(
-                chunk_id(p),
+                chunk_at(p),
                 scores[p],
-                self._citation(chunk_id(p)),
+                self._citation(chunk_at(p)),
                 index.groups.group_of[p],
-                tuple(chunk_id(q).id for q in others),
+                tuple(chunk_at(q).id for q in others),
             )
             for p, others in found
         )

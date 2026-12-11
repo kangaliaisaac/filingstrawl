@@ -104,10 +104,6 @@ def _jaccard(a: frozenset[int], b: frozenset[int]) -> float:
     return len(a & b) / len(a | b) if a | b else 0.0
 
 
-def jaccard(first: str, second: str) -> float:
-    return _jaccard(shingles(first), shingles(second))
-
-
 def figures(text: str) -> Counter[str]:
     """The numbers of a text, each with its count; years and dates are left out."""
     return Counter(m.replace(",", "") for m in _NUMBER.findall(_masked(text)))
@@ -123,10 +119,6 @@ def analyse(text: str) -> Analysed:
 def same_passage(first: Analysed, second: Analysed) -> bool:
     """Similar enough in words, and the same figures the same number of times."""
     return _jaccard(first[0], second[0]) >= THRESHOLD and first[1] == second[1]
-
-
-def near_duplicate(first: str, second: str) -> bool:
-    return same_passage(analyse(first), analyse(second))
 
 
 class _GroupStarts:
