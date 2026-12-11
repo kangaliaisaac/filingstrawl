@@ -588,5 +588,40 @@ def test_ask_without_an_index_says_to_build_one(
 ) -> None:
     out = io.StringIO()
     argv = ["ask", "q", "--index-dir", str(tmp_path / "none")]
-    assert run(argv, {}, ScriptedTransport({}), FakeClock(), out) == 1
+    assert run(argv, {}, ScriptedTransport({}), FakeClock(), out) == 2
     assert "run `filingstrawl index` first" in capsys.readouterr().err
+
+
+def test_ask_cannot_start_when_the_spend_folder_does_not_exist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    searchable(tmp_path)
+    model = Script([])
+    monkeypatch.setattr("filingstrawl.cli.model_from_env", lambda _environ: model)
+    argv = ["ask", "restated", "--index-dir", str(tmp_path / "idx")]
+    argv += ["--cache-dir", str(tmp_path / "cache")]
+    argv += ["--spend-file", str(tmp_path / "nowhere" / "spend.jsonl")]
+    out = io.StringIO()
+
+    assert run(argv, {}, ScriptedTransport({}), FakeClock(), out) == 2
+    assert "spend file does not exist" in capsys.readouterr().err
+    assert model.seen == []
+
+
+def test_ask_cannot_start_when_the_query_embedder_does_not_fit_the_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = World()
+    build_index(tmp_path / "idx", world.records, world.cache, FakeEmbedder(dimension=8))
+    monkeypatch.setattr(
+        "filingstrawl.cli.embedder_from_env", lambda _environ: FakeEmbedder(dimension=4)
+    )
+    model = Script([])
+    monkeypatch.setattr("filingstrawl.cli.model_from_env", lambda _environ: model)
+    argv = ["ask", "restated", "--index-dir", str(tmp_path / "idx")]
+    argv += ["--cache-dir", str(tmp_path / "cache")]
+    out = io.StringIO()
+
+    assert run(argv, {}, ScriptedTransport({}), FakeClock(), out) == 2
+    assert "the index was embedded with" in capsys.readouterr().err
+    assert model.seen == []  # no paid call was made

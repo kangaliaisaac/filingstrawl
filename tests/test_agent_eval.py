@@ -170,11 +170,13 @@ def test_a_run_past_the_search_cap_ends_stopped_even_with_a_valid_citation(
         reply(n, "search", query=f"revenue grew {n}")
         for n in range(1, MAX_SEARCHES + 2)
     ]
-    model = Script([*searches, cite_what_was_retrieved])
+    # the verifier refuses the finish, so the model is not told the answer stood
+    model = Script([*searches, *[cite_what_was_retrieved] * 3])
 
     result = run(tmp_path, searcher, model, "How did revenue change?")
 
-    assert len(model.seen) == MAX_SEARCHES + 2, "the run reached its finish"
+    assert len(model.seen) == MAX_SEARCHES + 1 + 3, "the run reached its finish"
+    assert "this run is stopped" in str(model.seen[-1].messages[-1]["content"])
     assert result == AgentResult(STOPPED, "", ())
 
 

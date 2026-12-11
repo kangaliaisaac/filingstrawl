@@ -225,24 +225,46 @@ def _search(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) -
     return 0
 
 
-def _ask(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) -> int:
+class _CannotStartError(Exception):
+    """`ask` cannot start; the message says what to do."""
+
+
+def _start_ask(
+    args: argparse.Namespace, environ: Mapping[str, str]
+) -> tuple[Searcher, ModelPort, Path, Path]:
+    """Everything a run needs, checked before the first paid model call."""
     root = args.index_dir or args.cache_dir / "index"
     index = load_index(root)
     if index is None:
-        _report(f"no index in {root}; run `filingstrawl index` first")
-        return 1
+        msg = f"no index in {root}; run `filingstrawl index` first"
+        raise _CannotStartError(msg)
     model = model_from_env(environ)
     if model is None:
-        _report("ANTHROPIC_API_KEY is not set; `ask` needs it")
-        return 2
+        raise _CannotStartError("ANTHROPIC_API_KEY is not set; `ask` needs it")
     folder = args.cache_dir / "agent"
     folder.mkdir(parents=True, exist_ok=True)
     spend = args.spend_file or folder / "spend.jsonl"
-    session = folder / f"{uuid.uuid4().hex[:12]}.jsonl"
+    if not spend.parent.is_dir():
+        msg = f"the folder of the spend file does not exist: {spend.parent}"
+        raise _CannotStartError(msg)
     searcher = Searcher(index, embedder_from_env(environ))
     try:
-        result = run_agent(args.question, searcher, model, session, spend)
+        searcher.check_embedder()
     except EmbeddingError as error:
+        raise _CannotStartError(str(error)) from error
+    session = folder / f"{uuid.uuid4().hex[:12]}.jsonl"
+    return searcher, model, session, spend
+
+
+def _ask(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) -> int:
+    try:
+        searcher, model, session, spend = _start_ask(args, environ)
+    except _CannotStartError as error:
+        _report(str(error))
+        return 2
+    try:
+        result = run_agent(args.question, searcher, model, session, spend)
+    except EmbeddingError as error:  # the embedding service failed mid-run
         _report(str(error))
         return 1
     return _write_answer(result, searcher, out)

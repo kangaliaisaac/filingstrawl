@@ -2,6 +2,7 @@
 (spec section 7)."""
 
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -192,3 +193,57 @@ def test_the_verifier_sends_a_bad_result_back_and_passes_a_good_one() -> None:
     assert verify(state(answered("a"))).passed
     assert verify(state({"status": NOT_IN_CORPUS})).passed
     assert not verify(state(None)).passed
+
+
+def test_an_also_in_id_is_not_retrieved_until_the_model_reads_it() -> None:
+    twin = "Revenue grew eight percent in the year on strong demand."
+    retrieval = Retrieval()
+    fns = tools(Searcher(corpus([twin, twin])), retrieval, max_searches=6)
+
+    hit = fns.search("revenue grew")["hits"][0]
+
+    assert hit["also_in"], "the two identical passages collapse into one hit"
+    other = hit["also_in"][0]
+    assert retrieval.ids == {hit["chunk_id"]}
+    with pytest.raises(RejectedResultError, match="did not retrieve"):
+        check_result(answered(other), retrieval.ids)
+    fns.get_passage(other)
+    assert check_result(answered(other), retrieval.ids).chunk_ids == (other,)
+
+
+def test_a_search_with_a_bad_filter_does_not_use_up_a_search() -> None:
+    retrieval, fns = make(max_searches=1)
+    with pytest.raises(ToolError, match="ISO"):
+        fns.search("revenue", start="last year")
+    assert retrieval.searches == 0
+    assert fns.search("revenue")["hits"]
+
+
+def test_parallel_searches_never_pass_the_cap() -> None:
+    retrieval = Retrieval()
+    granted = []
+
+    def attempt() -> None:
+        granted.append(retrieval.start_search(5))
+
+    threads = [threading.Thread(target=attempt) for _ in range(40)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert sum(granted) == 5
+    assert retrieval.searches == 5
+    assert retrieval.capped
+
+
+def test_the_search_tool_tells_the_model_its_limit() -> None:
+    _, fns = make(max_searches=3)
+    assert "At most 3 searches" in " ".join((fns.search.__doc__ or "").split())
+
+
+def test_the_verifier_refuses_to_pass_a_run_whose_search_was_refused() -> None:
+    retrieval = Retrieval(ids={"a"}, capped=True)
+    verdict = verifier(retrieval)(RunState(finishing=("t1", answered("a"))))  # type: ignore[arg-type]
+    assert not verdict.passed
+    assert "this run is stopped" in verdict.message

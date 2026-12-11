@@ -4,6 +4,7 @@ loomcore tools, and the check that decides whether a run's result may stand.
 This is the only module that imports loomcore; the engine does not.
 """
 
+import threading
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import date
@@ -101,12 +102,27 @@ def not_in_corpus() -> AgentResult:
 
 @dataclass
 class Retrieval:
-    """What a run has retrieved so far: the chunk ids it was shown, and how many
-    `search` calls it made. A cited id must be in `ids`."""
+    """What a run has been shown so far: the chunk ids whose text the model has read,
+    and how many `search` calls it made. A cited id must be in `ids`. Read-only calls
+    of one turn run in parallel threads, so changes are made under a lock."""
 
     ids: set[str] = field(default_factory=set)
     searches: int = 0
     capped: bool = False  # a `search` was refused: the run is stopped
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def start_search(self, limit: int) -> bool:
+        """Count one `search`, or refuse it (and mark the run stopped) past `limit`."""
+        with self._lock:
+            if self.searches >= limit:
+                self.capped = True
+                return False
+            self.searches += 1
+            return True
+
+    def show(self, chunk_ids: Collection[str]) -> None:
+        with self._lock:
+            self.ids.update(chunk_ids)
 
 
 def _fields(raw: object) -> tuple[str, str, tuple[str, ...]]:
@@ -166,6 +182,8 @@ def verifier(retrieval: Retrieval) -> Callable[[RunState], Verdict]:
 
     def verify(state: RunState) -> Verdict:
         raw = state.finishing[1] if state.finishing else None
+        if retrieval.capped:
+            return Verdict(False, VERIFIER, "a search was refused: this run is stopped")
         try:
             model_result(raw, retrieval.ids)
         except RejectedResultError as error:
@@ -251,17 +269,19 @@ def tools(searcher: Searcher, retrieval: Retrieval, *, max_searches: int) -> Too
     ) -> dict[str, Any]:
         """Search the indexed SEC filings. Returns the best passages, each with its
         chunk_id, text and citation. Filters are optional: ciks (company numbers),
-        forms (such as 10-K), start and end (ISO filing dates)."""
-        if retrieval.searches >= max_searches:
-            retrieval.capped = True
+        forms (such as 10-K), start and end (ISO filing dates). At most {limit}
+        searches are allowed in one run: one more ends the run with no answer."""
+        filters = _filters(ciks, forms, start, end)  # a bad filter costs no search
+        if not retrieval.start_search(max_searches):
             msg = f"at most {max_searches} searches are allowed in one run"
             raise ToolError(msg)
-        retrieval.searches += 1
-        found = searcher.search(query, HITS, _filters(ciks, forms, start, end))
-        for hit in found.hits:
-            retrieval.ids.add(hit.chunk.id)
-            retrieval.ids.update(hit.also_in)
+        found = searcher.search(query, HITS, filters)
+        # an `also_in` id is only an id here: it is citable once get_passage reads it
+        retrieval.show([hit.chunk.id for hit in found.hits])
         return {"hits": [_hit_json(hit) for hit in found.hits]}
+
+    # the limit is a parameter, so the description the model reads is filled in here
+    search.__doc__ = (search.__doc__ or "").replace("{limit}", str(max_searches))
 
     def get_passage(chunk_id: str) -> dict[str, Any]:
         """Fetch one passage by its chunk_id, with its citation."""
@@ -269,7 +289,7 @@ def tools(searcher: Searcher, retrieval: Retrieval, *, max_searches: int) -> Too
             passage = searcher.get_passage(chunk_id)
         except UnknownPassageError as error:
             raise ToolError(f"no passage has the chunk id {chunk_id!r}") from error
-        retrieval.ids.add(chunk_id)
+        retrieval.show([chunk_id])
         return _passage_json(chunk_id, passage)
 
     def list_filings(

@@ -140,6 +140,12 @@ class Searcher:
             msg = f"the index was embedded with {chunks}, the query embedder is {query}"
             raise EmbeddingError(msg)
 
+    def check_embedder(self) -> None:
+        """Raise `EmbeddingError` if the query embedder cannot serve this index, before
+        any search is made."""
+        if self._cosine is not None and self._embedder is not None:
+            self._check_identity(self._embedder)
+
     def search(
         self,
         query: str,
