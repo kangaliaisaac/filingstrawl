@@ -149,7 +149,7 @@
     "title": "Near-duplicates: MinHash, LSH and the numbers rule",
     "spec": "6",
     "acceptance": "boilerplate that only changes year or date collapses; a changed figure does not; candidates from LSH are confirmed on the real Jaccard of word 5-grams at 0.8",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f20",

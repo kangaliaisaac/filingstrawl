@@ -1,10 +1,21 @@
+import os
+import subprocess
+import sys
+from collections import Counter
 from dataclasses import replace
 from datetime import date
+from pathlib import Path
 
 from fakes import corpus, filing
 
 from filingstrawl.chunk import Chunk, fingerprint
-from filingstrawl.dedup import Groups, build_groups
+from filingstrawl.dedup import (
+    Groups,
+    build_groups,
+    figures,
+    jaccard,
+    near_duplicate,
+)
 from filingstrawl.edgar import Filing
 
 TEXTS = ["alpha beta", "gamma delta", "ALPHA   beta", "alpha beta"]
@@ -30,14 +41,99 @@ def test_the_group_starts_with_the_oldest_filing_then_the_smallest_id() -> None:
 
 
 def test_a_group_never_chains() -> None:
-    chunks = [_chunk(i, f"text {i}") for i in range(3)]
+    # a shares 51 of its 56 shingles' worth with b, b with c, but a and c share fewer
+    a, b, c = (_chunk(i, _words(5 * i, 60)) for i in range(3))
+    filings = {x.accession: _filing(x.accession) for x in (a, b, c)}
+
+    assert near_duplicate(a.text, b.text)
+    assert near_duplicate(b.text, c.text)
+    assert not near_duplicate(a.text, c.text)
+    assert build_groups([a, b, c], filings).members == ((0, 1), (2,))
+
+
+BOILERPLATE = (
+    "We have not paid dividends since {year}. Our results for the year ended "
+    "{date} were affected by the matters described in Note 4 and by the risks "
+    "described above, and our independent auditors have not identified any "
+    "weaknesses in our controls over financial reporting that would require "
+    "disclosure under the rules of the Commission as of that date."
+)
+
+
+def test_boilerplate_that_only_changes_year_or_date_collapses() -> None:
+    old = BOILERPLATE.format(year=2022, date="December 31, 2022")
+    new = BOILERPLATE.format(year=2023, date="December 31, 2023")
+    assert old != new
+    assert near_duplicate(old, new)
+    assert near_duplicate(old, old.replace("December 31, 2022", "12/31/2022"))
+    assert near_duplicate(old, old.replace("December 31, 2022", "2022-12-31"))
+
+
+def test_a_changed_figure_does_not_collapse() -> None:
+    old = "Revenue was $1,204 million, up 3.5% on the prior period. " + BOILERPLATE
+    restated = old.replace("$1,204", "$1,402")
+    other_rate = old.replace("3.5%", "3.6%")
+    text = BOILERPLATE.format(year=2022, date="June 30, 2022")
+    assert jaccard(old, restated) > 0.9
+    assert not near_duplicate(old, restated)
+    assert not near_duplicate(old, other_rate)
+    assert not near_duplicate(old, old + " Revenue was $1,204 million.")  # a count
+    assert near_duplicate(text, text.replace("controls", "procedures"))  # words only
+
+
+def test_figures_ignore_years_dates_and_thousands_separators() -> None:
+    text = "In 2023, on March 4, 2023 and 3/4/23 we paid 1,250.50 and 7 and 7."
+    assert figures(text) == Counter({"1250.50": 1, "7": 2})
+
+
+def test_similarity_is_judged_at_point_eight_on_word_five_grams() -> None:
+    base = _words(0, 60).split()  # 56 five-grams
+    near, far = list(base), list(base)
+    near[30] = "different"  # five five-grams change: 51 shared of 61 in all
+    for place in (10, 25, 40):  # fifteen five-grams change: 41 shared of 71
+        far[place] = "different"
+    text = " ".join(base)
+
+    assert jaccard(text, " ".join(near)) == 51 / 61
+    assert jaccard(text, " ".join(far)) == 41 / 71
+    assert near_duplicate(text, " ".join(near))
+    assert not near_duplicate(text, " ".join(far))
+
+
+def test_a_candidate_is_always_confirmed_on_the_real_similarity() -> None:
+    chunks = [_chunk(i, _words(40 * i, 60)) for i in range(5)]  # nothing in common
     filings = {c.accession: _filing(c.accession) for c in chunks}
-    close = {(0, 1), (1, 2)}  # a~b and b~c, but a is not close to c
+    assert all(len(g) == 1 for g in build_groups(chunks, filings).members)
 
-    def duplicates(first: Chunk, later: Chunk) -> bool:
-        return (int(first.text[-1]), int(later.text[-1])) in close
 
-    assert build_groups(chunks, filings, duplicates).members == ((0, 1), (2,))
+def test_near_duplicates_are_found_among_many_chunks() -> None:
+    plain = [_chunk(i, _words(70 * i, 60)) for i in range(40)]
+    shifted = _chunk(40, _words(70 * 17, 59) + " extra")  # a near copy of chunk 17
+    filings = {c.accession: _filing(c.accession) for c in [*plain, shifted]}
+    groups = build_groups([*plain, shifted], filings)
+    assert groups.group_of[40] == groups.group_of[17]
+    assert len(groups.members) == 40
+
+
+def test_groups_do_not_depend_on_the_process() -> None:
+    code = (
+        "from test_dedup import _chunk, _filing, _words;"
+        "from filingstrawl.dedup import build_groups;"
+        "cs=[_chunk(i,_words(5*(i%4),60)) for i in range(6)];"
+        "print(build_groups(cs,{c.accession:_filing(c.accession) for c in cs}).members)"
+    )
+    here = str(Path(__file__).parent)
+    outputs = {
+        subprocess.run(
+            [sys.executable, "-c", code],
+            env={**os.environ, "PYTHONHASHSEED": seed, "PYTHONPATH": here},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for seed in ("0", "1", "12345")
+    }
+    assert len(outputs) == 1
 
 
 def test_groups_round_trip_through_json() -> None:
@@ -60,4 +156,10 @@ def _chunk(number: int, text: str) -> Chunk:
         len(text),
         text,
         fingerprint(text),
+    )
+
+
+def _words(start: int, count: int) -> str:
+    return " ".join(
+        f"w{chr(97 + n // 26)}{chr(97 + n % 26)}" for n in range(start, start + count)
     )

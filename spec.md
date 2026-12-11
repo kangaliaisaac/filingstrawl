@@ -135,7 +135,7 @@ An amendment ranks like any other filing; the form is on the citation.
 
 ## 6. Near-duplicates
 
-Two chunks are duplicates when their fingerprints match, or when the Jaccard similarity of their word 5-grams is at least 0.8 **and they hold the same numbers**, each as many times. Years and dates do not count as numbers, so boilerplate that only moves to a new year still collapses; so does a change to a date alone. Every other figure counts, so a restatement that changes one does not collapse into the filing it restates. A restatement that changes only words can. Candidates are found with MinHash and locality-sensitive hashing, then confirmed on the real similarity.
+Two chunks are duplicates when their fingerprints match, or when the Jaccard similarity of their word 5-grams is at least 0.8 **and they hold the same numbers**, each as many times. Years and dates do not count as numbers, and each is replaced by one mark before the 5-grams are taken, so boilerplate that only moves to a new year still collapses; so does a change to a date alone. Every other figure counts, so a restatement that changes one does not collapse into the filing it restates. A restatement that changes only words can. Candidates are found with MinHash (64 hash functions) and locality-sensitive hashing (16 bands of 4), then confirmed on the real similarity; a pair at 0.8 is a candidate 99.9% of the time.
 
 Fingerprints, groups and term counts are held in exact sets and maps, not Bloom filters or count-min sketches: at this size they take a few MB, they never report a false match, and they can name the chunk that matched.
 
