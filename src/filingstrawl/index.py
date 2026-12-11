@@ -20,6 +20,7 @@ from filingstrawl import vectors
 from filingstrawl.atomic import write_atomically
 from filingstrawl.cache import DocumentCache, FilingRecord
 from filingstrawl.chunk import CHUNKER_VERSION, Chunk, chunk_document
+from filingstrawl.dedup import DEDUP_VERSION, Groups, build_groups
 from filingstrawl.edgar import Filing, filing_from_json, filing_to_json
 from filingstrawl.embed import (
     DEFAULT_MAX_TOKENS,
@@ -80,6 +81,7 @@ class Index:
     chunks: list[Chunk]
     inverted: InvertedIndex
     vectors: VectorStore
+    groups: Groups
 
 
 @dataclass(frozen=True)
@@ -165,6 +167,7 @@ def load_index(root: Path) -> Index | None:
     return Index(
         directory, manifest, filings, texts, chunks,
         InvertedIndex(postings, lengths), vectors.load(directory),
+        Groups.from_json((directory / "groups.json").read_text()),
     )  # fmt: skip
 
 
@@ -282,17 +285,19 @@ def _assemble(
         extractor_version=EXTRACTOR_VERSION,
         chunker_version=CHUNKER_VERSION,
         embedding=store.identity,
-        dedup_version=None,
+        dedup_version=DEDUP_VERSION,
         documents=tuple(_listed(d, store) for d in documents),
     )
+    filings = {d.record.filing.accession: d.record.filing for d in documents}
     return Index(
         directory,
         manifest,
-        {d.record.filing.accession: d.record.filing for d in documents},
+        filings,
         {(d.record.filing.accession, d.name): d.text for d in documents},
         chunks,
         build_inverted([c.text for c in chunks]),
         store,
+        build_groups(chunks, filings),
     )
 
 
@@ -345,6 +350,7 @@ def _write(directory: Path, index: Index) -> None:
     postings = {t: sorted(p.items()) for t, p in index.inverted.postings.items()}
     (directory / "postings.json").write_text(json.dumps(postings))
     (directory / "lengths.json").write_text(json.dumps(index.inverted.lengths))
+    (directory / "groups.json").write_text(index.groups.to_json())
     vectors.save(index.vectors, directory)
 
 

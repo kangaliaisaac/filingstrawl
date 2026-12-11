@@ -141,7 +141,7 @@
     "title": "Fingerprint groups",
     "spec": "3, 6",
     "acceptance": "chunks with matching fingerprints share a group; groups are built in filing-date then id order and do not chain; groups are stored with the index, rebuilt over all chunks on every build, and the dedup version is recorded in the manifest, and changing it re-derives only the groups",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f19",
