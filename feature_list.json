@@ -173,7 +173,7 @@
     "title": "Agent tools and the citation check",
     "spec": "7",
     "acceptance": "the three functions are registered as read-only loomcore tools; an unretrieved chunk id, an `answered` result with no id, and a `not_in_corpus` or `stopped` result with any are rejected",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f23",

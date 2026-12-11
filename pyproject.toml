@@ -7,7 +7,9 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.15"
 authors = [{ name = "Kang'alia Nyamu", email = "17615243+kangaliaisaac@users.noreply.github.com" }]
-dependencies = []
+dependencies = [
+    "loomcore[anthropic]",
+]
 
 [project.scripts]
 filingstrawl = "filingstrawl.cli:main"
@@ -69,3 +71,6 @@ python_version = "3.15"
 [tool.pytest.ini_options]
 addopts = "-q"
 testpaths = ["tests"]
+
+[tool.uv.sources]
+loomcore = { git = "https://github.com/kangaliaisaac/loomcore.git", rev = "v0.1.0" }
