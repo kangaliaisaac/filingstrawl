@@ -4,11 +4,11 @@ import contextlib
 import io
 import json
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
-
-from filingstrawl.gate import scores_table
+from tables import scores_table
 
 ROOT = Path(__file__).parent.parent
 README = (ROOT / "README.md").read_text()
@@ -31,6 +31,7 @@ def test_the_readme_example_runs_and_prints_what_the_readme_shows(
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):
+        # the README is the one source of this code; exec runs exactly what it shows
         exec(compile(fenced("example", "python"), "README.md", "exec"), {})
     assert printed.getvalue().rstrip("\n") == fenced("example-output", "text")
 
@@ -47,8 +48,28 @@ def test_the_readme_numbers_are_the_ones_in_scores_json() -> None:
     )
 
 
-def test_the_readme_says_how_many_questions_were_scored() -> None:
+def test_the_readme_counts_are_the_question_set_and_the_corpus() -> None:
+    questions = [
+        json.loads(line)
+        for line in (ROOT / "evals" / "questions.jsonl").read_text().splitlines()
+    ]
+    split = Counter(q["split"] for q in questions)
+    unanswerable = sum(q["category"] == "unanswerable" for q in questions)
+    scored = Counter(q["split"] for q in questions if q["category"] != "unanswerable")
+    filings = len(json.loads((ROOT / "evals" / "corpus.json").read_text()))
     fused = json.loads((ROOT / "evals" / "scores.json").read_text())["fused_collapsed"]
-    dev, held_out = fused["dev"]["questions"], fused["test"]["questions"]
-    assert f"the {dev + held_out} answerable questions" in README
-    assert f"(`dev` {dev}, `test` {held_out};" in README
+    assert (fused["dev"]["questions"], fused["test"]["questions"]) == (
+        scored["dev"],
+        scored["test"],
+    )
+    for claim in (
+        f"the {len(questions) - unanswerable} answerable questions of the "
+        f"{len(questions)} labelled ones",
+        f"(`dev` {scored['dev']}, `test` {scored['test']}; the {unanswerable} "
+        "unanswerable ones",
+        f"questions come from {filings} filings",
+        f"{filings} real filings",
+        f"{len(questions)} labelled questions, {split['dev']} for tuning and "
+        f"{split['test']} held out",
+    ):
+        assert claim in README, claim

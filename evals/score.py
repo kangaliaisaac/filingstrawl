@@ -18,7 +18,9 @@ import json
 import sys
 from pathlib import Path
 
-from filingstrawl.gate import baseline_from, scores_table
+from tables import scores_table
+
+from filingstrawl.gate import baseline_from
 from filingstrawl.scoring import load_questions, summarise
 from filingstrawl.snapshot import evaluate_snapshot, load_snapshot
 
