@@ -79,6 +79,17 @@ Scores on the 56 answerable questions of the 60 labelled ones (`dev` 37, `test` 
 
 `uv run python evals/score.py` rewrites `evals/scores.json` and prints this table; a test fails when the table here differs from `evals/scores.json`.
 
+### As an MCP server
+
+`serve` exposes `search`, `get_passage` and `list_filings` as read-only tools over Streamable HTTP (MCP revision 2026-07-28). It is a resource server: it verifies bearer tokens issued by an authorization server you run, and it will not start without the settings that do so. Give it the issuer, its own public URL, and the issuer's RS256 or ES256 public key:
+
+```bash
+uv run filingstrawl serve --issuer https://auth.example.com \
+  --resource https://filings.example.com/mcp --public-key-file issuer.pem
+```
+
+A token must be signed by that key, name the issuer, have `https://filings.example.com/mcp` as its audience, carry an `exp` and include the scope `filings:read`. See [spec.md](spec.md), section 11. With `VOYAGE_API_KEY` set, each `search` call pays for one query embedding; the server lets 60 a minute through (`--query-embeddings-per-minute`) and answers the rest with an error.
+
 ## How not to use it
 
 - It finds passages. It does not give investment advice and does not compute financial figures.

@@ -1,4 +1,4 @@
-"""The command line: `filingstrawl fetch`, `index`, `search` and `ask`."""
+"""The command line: `filingstrawl fetch`, `index`, `search`, `ask` and `serve`."""
 
 import argparse
 import os
@@ -9,6 +9,8 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import TextIO
+
+import uvicorn
 
 from filingstrawl.agent import ANSWERED, STOPPED, AgentResult, ModelPort, run_agent
 from filingstrawl.cache import CorruptFilingLogError, DiskCache, UnsafeNameError
@@ -37,7 +39,10 @@ from filingstrawl.index import (
     build_index,
     load_index,
 )
+from filingstrawl.limits import DEFAULT_EMBEDDINGS_PER_MINUTE, LimitedEmbedder
 from filingstrawl.search import Searcher, SearchFilters
+from filingstrawl.server import build_app
+from filingstrawl.tokens import InvalidPolicyError, read_policy
 from filingstrawl.voyage import VoyageEmbedder, urllib_post
 
 
@@ -47,6 +52,23 @@ def _positive(text: str) -> int:
         msg = f"{text} is not a positive number"
         raise argparse.ArgumentTypeError(msg)
     return number
+
+
+def _add_serve(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    serve = commands.add_parser("serve", help="serve the index over MCP")
+    serve.add_argument("--issuer", required=True, help="the authorization server URL")
+    serve.add_argument("--resource", required=True, help="this server's public URL")
+    serve.add_argument("--public-key-file", type=Path, required=True)
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--cache-dir", type=Path, default=Path(".filingstrawl"))
+    serve.add_argument("--index-dir", type=Path, help="default: <cache-dir>/index")
+    serve.add_argument(
+        "--query-embeddings-per-minute",
+        type=_positive,
+        default=DEFAULT_EMBEDDINGS_PER_MINUTE,
+        help="the most `search` calls a minute that may pay for a query embedding",
+    )
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -81,6 +103,7 @@ def _parser() -> argparse.ArgumentParser:
         help="the model spend of every run, for the monthly cap; "
         "default: <cache-dir>/agent/spend.jsonl",
     )
+    _add_serve(commands)
     return parser
 
 
@@ -285,6 +308,31 @@ def _write_answer(result: AgentResult, searcher: Searcher, out: TextIO) -> int:
     return 0
 
 
+def _serve(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) -> int:
+    root = args.index_dir or args.cache_dir / "index"
+    index = load_index(root)
+    if index is None:
+        _report(f"no index in {root}; run `filingstrawl index` first")
+        return 2
+    try:
+        policy = read_policy(args.public_key_file, args.issuer, args.resource)
+        embedder = embedder_from_env(environ)
+        if embedder is not None:
+            embedder = LimitedEmbedder(
+                embedder, args.query_embeddings_per_minute, time.monotonic
+            )
+        searcher = Searcher(index, embedder)
+        searcher.check_embedder()
+    except (InvalidPolicyError, EmbeddingError) as error:
+        _report(str(error))
+        return 2
+    out.write(f"serving {policy.resource} on {args.host}:{args.port}\n")
+    out.write(f"accepting tokens from {policy.issuer} for {policy.resource}\n")
+    out.flush()
+    uvicorn.run(build_app(searcher, policy, time.time), host=args.host, port=args.port)
+    return 0
+
+
 def run(
     argv: Sequence[str],
     environ: Mapping[str, str],
@@ -299,7 +347,12 @@ def run(
     """
     args = _parser().parse_args(argv)
     try:
-        handler = {"index": _index, "search": _search, "ask": _ask}.get(args.command)
+        handler = {
+            "index": _index,
+            "search": _search,
+            "ask": _ask,
+            "serve": _serve,
+        }.get(args.command)
         if handler is not None:
             return handler(args, environ, out)
         return _fetch(args, environ, transport, clock, out)
