@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-from tables import scores_table
+from score_tables import scores_table
 
 ROOT = Path(__file__).parent.parent
 WRITEUP = (ROOT / "docs" / "writeup.md").read_text()
@@ -73,8 +73,8 @@ def claims() -> list[str]:
     the number, and the configuration, split and metric it belongs to."""
     s, b, fc, rb = score, "bm25", "fused_collapsed", "repeated boilerplate"
     return [
-        f"took recall@10 from {s(b, 'dev', 'recall_10')} "
-        f"to {s('fused', 'dev', 'recall_10')}",
+        f"On `dev`, adding them to BM25 took recall@10 "
+        f"from {s(b, 'dev', 'recall_10')} to {s('fused', 'dev', 'recall_10')}",
         f"recall@5 from {s(b, 'dev', 'recall_5')} to {s('fused', 'dev', 'recall_5')}",
         f"MRR from {s(b, 'dev', 'mrr')} to {s('fused', 'dev', 'mrr')}",
         f"recall@10 went from {s(b, 'test', 'recall_10')} "
@@ -102,7 +102,6 @@ def claims() -> list[str]:
         f"{s('fused', 'test', 'recall_10', rb)}",
         f"the gain from {s(b, 'test', 'recall_10')} "
         f"to {s('fused', 'test', 'recall_10')} is {gained('test')} questions",
-        "On `dev`, adding them to BM25 took",
         f"On the held-out `test` questions recall@10 went from "
         f"{s(b, 'test', 'recall_10')}",
         f"Figure questions went from {s(b, 'dev', 'recall_10', 'figure')}",

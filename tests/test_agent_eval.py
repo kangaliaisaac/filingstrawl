@@ -48,8 +48,10 @@ def questions() -> dict[str, Question]:
     return {q.id: q for q in load_questions(EVALS / "questions.jsonl")}
 
 
-def forms_of(question: Question) -> list[str]:
-    return list(question.filters.get("forms", []))
+def forms_of(question: Question) -> list[str] | None:
+    """The `forms` argument of a search: null when the question names none, since an
+    empty list is refused."""
+    return list(question.filters.get("forms", [])) or None
 
 
 def searching_then(

@@ -219,6 +219,19 @@ def test_a_search_with_a_bad_filter_does_not_use_up_a_search() -> None:
     assert fns.search("revenue")["hits"]
 
 
+def test_an_empty_filter_list_is_a_tool_error_that_costs_no_search() -> None:
+    retrieval, fns = make(max_searches=1)
+
+    for field in ("ciks", "forms"):
+        with pytest.raises(ToolError, match=f"{field} is empty"):
+            fns.search("revenue", **{field: []})
+        with pytest.raises(ToolError, match=f"{field} is empty"):
+            fns.list_filings(**{field: []})
+
+    assert retrieval.searches == 0
+    assert fns.search("revenue")["hits"]
+
+
 def test_parallel_searches_never_pass_the_cap() -> None:
     retrieval = Retrieval()
     granted = []

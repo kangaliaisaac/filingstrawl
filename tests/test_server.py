@@ -142,6 +142,22 @@ async def test_list_filings_matches_the_searcher_and_a_bad_date_is_refused(
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("tool", ["search", "list_filings"])
+@pytest.mark.parametrize("field", ["ciks", "forms"])
+async def test_an_empty_ciks_or_forms_list_is_a_tool_error_that_says_what_to_do(
+    server: MCPServer, tool: str, field: str
+) -> None:
+    arguments: dict[str, Any] = {"filters": {field: []}}
+    if tool == "search":
+        arguments["query"] = "report"
+
+    result = await call(server, tool, arguments)
+
+    assert result.is_error
+    assert "leave the field out" in str(result.content)
+
+
+@pytest.mark.anyio
 async def test_a_refused_query_embedding_is_a_tool_error_that_says_so() -> None:
     inner = FakeEmbedder(dimension=2)
     limited = LimitedEmbedder(inner, 1, lambda: 0.0)

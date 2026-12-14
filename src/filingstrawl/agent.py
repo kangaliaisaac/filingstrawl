@@ -232,6 +232,10 @@ def _filters(
     start: str | None,
     end: str | None,
 ) -> SearchFilters:
+    for name, values in (("ciks", ciks), ("forms", forms)):
+        if values is not None and not values:
+            msg = f"{name} is empty: send at least one value, or leave it out"
+            raise ToolError(msg)
     try:
         return SearchFilters(
             ciks=frozenset(ciks) if ciks else None,
