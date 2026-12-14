@@ -73,8 +73,8 @@ def claims() -> list[str]:
     the number, and the configuration, split and metric it belongs to."""
     s, b, fc, rb = score, "bm25", "fused_collapsed", "repeated boilerplate"
     return [
-        f"took recall@10 from {s(b, 'dev', 'recall_10')} "
-        f"to {s('fused', 'dev', 'recall_10')}",
+        f"On `dev`, adding them to BM25 took recall@10 "
+        f"from {s(b, 'dev', 'recall_10')} to {s('fused', 'dev', 'recall_10')}",
         f"recall@5 from {s(b, 'dev', 'recall_5')} to {s('fused', 'dev', 'recall_5')}",
         f"MRR from {s(b, 'dev', 'mrr')} to {s('fused', 'dev', 'mrr')}",
         f"recall@10 went from {s(b, 'test', 'recall_10')} "
