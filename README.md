@@ -11,7 +11,7 @@ A Python library that answers questions about public company filings and shows w
   - [References](#references)
   - [Licence](#licence)
 
-**Status: v0.1.** Fetching, indexing, ranking with duplicate collapsing, the retrieval eval in CI and a thin answering agent work. It needs Python 3.15 or later, and it is not on PyPI: install it from the `v0.1.0` tag on GitHub, which builds from source. What made retrieval better, and by how much, is in [docs/writeup.md](docs/writeup.md); changes are in [CHANGELOG.md](CHANGELOG.md).
+**Status: v0.1.** Fetching, indexing, ranking with duplicate collapsing, the retrieval eval in CI and a thin answering agent and a token-checked MCP server work. It needs Python 3.15 or later, and it is not on PyPI: install it from the `v0.1.0` tag on GitHub, which builds from source. What made retrieval better, and by how much, is in [docs/writeup.md](docs/writeup.md); changes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## What it is
 

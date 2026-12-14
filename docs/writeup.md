@@ -44,4 +44,4 @@ The gain is not even. Questions whose answer sits in a particular section and th
 
 ## What is next
 
-An MCP server that exposes search and passage lookup as read-only resources, so another program can use the index without importing the library. After that, more filing types than the v0.1 minimum, and a look at why repeated-boilerplate questions stay low.
+`filingstrawl serve` already exposes search, passage lookup and the filing list to other programs as read-only MCP tools, but only as a resource server: it checks bearer tokens from an authorization server you run, issues none, and has no request rate limit beyond a cap of 60 paid query embeddings a minute. Deploying it is next, then more filing types than the v0.1 minimum, and a look at why repeated-boilerplate questions stay low.
