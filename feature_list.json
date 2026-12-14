@@ -197,7 +197,7 @@
     "title": "Release and write-up",
     "spec": "10",
     "acceptance": "v0.1.0 is tagged; the write-up says what made retrieval better and by how much",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f26",
