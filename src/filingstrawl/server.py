@@ -17,6 +17,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from filingstrawl.edgar import Filing
+from filingstrawl.embed import EmbeddingError
 from filingstrawl.search import (
     Citation,
     Hit,
@@ -180,7 +181,10 @@ def build_server(
         if not query.strip():
             msg = "Send a question in words."
             raise ToolError(msg)
-        found = searcher.search(query, k, _filters(filters))
+        try:
+            found = searcher.search(query, k, _filters(filters))
+        except EmbeddingError as error:
+            raise ToolError(str(error)) from error
         return SearchOut(
             hits=[_hit(h) for h in found.hits], rankers=list(found.rankers)
         )

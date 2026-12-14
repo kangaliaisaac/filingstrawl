@@ -1,11 +1,12 @@
 from typing import Any, cast
 
 import pytest
-from fakes import corpus
+from fakes import FakeEmbedder, corpus, corpus_identity, vec
 from mcp import Client
 from mcp.server import MCPServer
 from mcp_types import CallToolResult
 
+from filingstrawl.limits import LimitedEmbedder
 from filingstrawl.search import Searcher
 from filingstrawl.server import build_server
 
@@ -138,3 +139,21 @@ async def test_list_filings_matches_the_searcher_and_a_bad_date_is_refused(
         f.accession for f in searcher.list_filings()
     ]
     assert bad.is_error
+
+
+@pytest.mark.anyio
+async def test_a_refused_query_embedding_is_a_tool_error_that_says_so() -> None:
+    inner = FakeEmbedder(dimension=2)
+    limited = LimitedEmbedder(inner, 1, lambda: 0.0)
+    vectors = [vec(1, 0), vec(0, 1), vec(1, 1)]
+    index = corpus(TEXTS, vectors=vectors)
+    server = build_server(Searcher(index, limited))
+    inner_identity = corpus_identity("query")
+    assert inner.identity("query").dimension == inner_identity.dimension
+
+    first = await call(server, "search", {"query": "report"})
+    second = await call(server, "search", {"query": "report"})
+
+    assert not first.is_error
+    assert second.is_error
+    assert "limit reached" in str(second.content)

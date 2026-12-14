@@ -10,7 +10,10 @@ authors = [{ name = "Kang'alia Nyamu", email = "17615243+kangaliaisaac@users.nor
 dependencies = [
     "loomcore[anthropic]",
     "mcp>=2.3,<3",
+    "mcp-types",
     "pyjwt[crypto]>=2.10",
+    "starlette",
+    "uvicorn",
 ]
 
 [project.scripts]
@@ -18,6 +21,7 @@ filingstrawl = "filingstrawl.cli:main"
 
 [dependency-groups]
 dev = [
+    "httpx2",
     "mypy",
     "pytest",
     "ruff",

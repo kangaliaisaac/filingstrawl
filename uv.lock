@@ -221,11 +221,15 @@ source = { editable = "." }
 dependencies = [
     { name = "loomcore", extra = ["anthropic"] },
     { name = "mcp" },
+    { name = "mcp-types" },
     { name = "pyjwt", extra = ["crypto"] },
+    { name = "starlette" },
+    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "httpx2" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
@@ -235,11 +239,15 @@ dev = [
 requires-dist = [
     { name = "loomcore", extras = ["anthropic"], git = "https://github.com/kangaliaisaac/loomcore.git?rev=v0.1.0" },
     { name = "mcp", specifier = ">=2.3,<3" },
+    { name = "mcp-types" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10" },
+    { name = "starlette" },
+    { name = "uvicorn" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "httpx2" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },

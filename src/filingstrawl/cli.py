@@ -39,6 +39,7 @@ from filingstrawl.index import (
     build_index,
     load_index,
 )
+from filingstrawl.limits import DEFAULT_EMBEDDINGS_PER_MINUTE, LimitedEmbedder
 from filingstrawl.search import Searcher, SearchFilters
 from filingstrawl.server import build_app
 from filingstrawl.tokens import InvalidPolicyError, read_policy
@@ -62,6 +63,12 @@ def _add_serve(commands: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument("--cache-dir", type=Path, default=Path(".filingstrawl"))
     serve.add_argument("--index-dir", type=Path, help="default: <cache-dir>/index")
+    serve.add_argument(
+        "--query-embeddings-per-minute",
+        type=_positive,
+        default=DEFAULT_EMBEDDINGS_PER_MINUTE,
+        help="the most `search` calls a minute that may pay for a query embedding",
+    )
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -309,12 +316,17 @@ def _serve(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) ->
         return 2
     try:
         policy = read_policy(args.public_key_file, args.issuer, args.resource)
-        searcher = Searcher(index, embedder_from_env(environ))
+        embedder = embedder_from_env(environ)
+        if embedder is not None:
+            embedder = LimitedEmbedder(
+                embedder, args.query_embeddings_per_minute, time.time
+            )
+        searcher = Searcher(index, embedder)
         searcher.check_embedder()
     except (InvalidPolicyError, EmbeddingError) as error:
         _report(str(error))
         return 2
-    out.write(f"serving {args.resource} on {args.host}:{args.port}\n")
+    out.write(f"serving {policy.resource} on {args.host}:{args.port}\n")
     out.flush()
     uvicorn.run(build_app(searcher, policy, time.time), host=args.host, port=args.port)
     return 0

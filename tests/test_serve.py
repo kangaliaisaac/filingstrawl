@@ -103,8 +103,12 @@ async def test_the_endpoint_answers_posts_only(http: httpx2.AsyncClient) -> None
         "MCP-Protocol-Version": "2026-07-28",
     }
 
-    assert (await http.get("/mcp", headers=headers)).status_code == 405
-    assert (await http.delete("/mcp", headers=headers)).status_code == 405
+    for refused in (
+        await http.get("/mcp", headers=headers),
+        await http.delete("/mcp", headers=headers),
+    ):
+        assert refused.status_code == 405
+        assert refused.headers["Allow"] == "POST"
 
 
 @pytest.mark.anyio
@@ -151,6 +155,11 @@ def test_serve_without_an_index_says_to_build_one(
         ("--public-key-file", "missing.pem", "not a readable PEM public key"),
         ("--resource", "filings.example.test/mcp", "must be an http(s) URL"),
         ("--issuer", "ftp://auth.example.test", "must be an http(s) URL"),
+        ("--resource", "https://:8443/mcp", "must be an http(s) URL"),
+        ("--resource", "https://filings.example.test:99999/mcp", "bad port"),
+        ("--resource", "https://filings.example.test:abc/mcp", "bad port"),
+        ("--resource", "http://filings.example.test/mcp", "must be https"),
+        ("--issuer", "http://auth.example.test", "must be https"),
     ],
 )
 def test_serve_cannot_start_with_a_bad_key_or_url(

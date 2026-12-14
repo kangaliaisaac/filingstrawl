@@ -12,6 +12,7 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 
 SCOPE = "filings:read"
+LOOPBACK = ("localhost", "127.0.0.1", "::1")
 MIN_RSA_BITS = 2048  # asymmetric only: `none` and shared secrets are never accepted
 
 
@@ -31,12 +32,8 @@ class InvalidPolicyError(ValueError):
 
 def read_policy(key_file: Path, issuer: str, resource: str) -> TokenPolicy:
     """The policy for these settings, or `InvalidPolicyError`."""
-    for name, url in (("issuer", issuer), ("resource", resource)):
-        parts = urlsplit(url)
-        if parts.scheme not in ("http", "https") or not parts.netloc:
-            msg = f"the {name} must be an http(s) URL with a host, not {url!r}"
-            raise InvalidPolicyError(msg)
-    resource = _normalised(resource)
+    issuer = _checked_url("issuer", issuer)
+    resource = _checked_url("resource", resource)
     try:
         pem = key_file.read_text()
         key = load_pem_public_key(pem.encode())
@@ -49,6 +46,25 @@ def read_policy(key_file: Path, issuer: str, resource: str) -> TokenPolicy:
         return TokenPolicy(pem, issuer, resource, "ES256")
     msg = f"{key_file} must hold an RSA key of {MIN_RSA_BITS}+ bits or a P-256 key"
     raise InvalidPolicyError(msg)
+
+
+def _checked_url(name: str, url: str) -> str:
+    """The URL as a client sends it, or `InvalidPolicyError` if it cannot serve as
+    `name`: an http(s) URL with a host and a usable port, in clear text only on
+    loopback, since a bearer token travels with it."""
+    parts = urlsplit(url)
+    try:
+        parts.port  # noqa: B018 - reading it raises on a bad port
+    except ValueError as error:
+        msg = f"the {name} has a bad port: {url!r}"
+        raise InvalidPolicyError(msg) from error
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        msg = f"the {name} must be an http(s) URL with a host, not {url!r}"
+        raise InvalidPolicyError(msg)
+    if parts.scheme == "http" and parts.hostname not in LOOPBACK:
+        msg = f"the {name} must be https unless it is on loopback, not {url!r}"
+        raise InvalidPolicyError(msg)
+    return _normalised(url)
 
 
 def _is_p256(key: ec.EllipticCurvePublicKey) -> bool:

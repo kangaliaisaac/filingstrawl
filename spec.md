@@ -222,7 +222,7 @@ After v0.1. It serves the three functions of §5 to any MCP client. It is built 
 
 | Tool | Input | Result |
 | --- | --- | --- |
-| `search` | `query`; optional `filters` (an object with optional `ciks`, `forms`, `start`, `end`: a `SearchFilters`); `k` from 1 to 20, default 5 | `hits`, best first: `chunk_id`, `score`, `text`, `citation`, `also_in`; and `rankers` |
+| `search` | `query` (not blank, up to 2000 characters); optional `filters` (an object with optional `ciks`, `forms`, `start`, `end`: a `SearchFilters`); `k` from 1 to 20, default 5 | `hits`, best first: `chunk_id`, `score`, `text`, `citation`, `also_in`; and `rankers` |
 | `get_passage` | `chunk_id` | `chunk_id`, `text`, `citation` |
 | `list_filings` | the same optional `filters` | `filings`, oldest first: company, CIK, form, filing date, accession |
 
@@ -231,12 +231,12 @@ A `citation` is the one of §5, without the extractor version's internals: compa
 **Authorization.** The server is an OAuth 2.1 resource server and nothing more: it issues no tokens and has no login. A request without a valid token gets `401` and a `WWW-Authenticate: Bearer` challenge that names the protected resource metadata (RFC 9728), served at `/.well-known/oauth-protected-resource/mcp`, which lists the issuer and the scope. A token is a signed JWT and is accepted only when all of these hold:
 
 - the signature verifies against the configured public key, and the algorithm is the one the key allows: `RS256` for an RSA key of at least 2048 bits, `ES256` for a P-256 key (`none`, shared-secret algorithms and the other family are refused, with `401`);
-- `iss` is the configured issuer, and `aud` is the resource URL (RFC 8707): a token minted for another service is refused here;
+- `iss` is the configured issuer, and `aud` is the resource URL (RFC 8707), both as `serve` prints and the metadata advertises them: host in lower case, default port dropped: a token minted for another service is refused here;
 - `exp` is present and in the future;
 - `scope` includes `filings:read`; without it the answer is `403` with `error="insufficient_scope"`.
 
 The key is read from a file at start-up; the server makes no network call to verify a token. Rotating the key means a restart; fetching a JWKS is for the deployment step. The principal (`sub`, `client_id`) is not logged with a token. There is no switch that turns authorization off: tests build the server without it, the command cannot.
 
-**Command.** `filingstrawl serve --issuer <url> --resource <url> --public-key-file <path> [--host H] [--port P] [--cache-dir D] [--index-dir D]` serves the index. It exits 2, saying what to do, when there is no index, the key file is missing or unreadable as `RS256` or `ES256`, or an option is missing. Like `search`, each `search` call embeds one query when `VOYAGE_API_KEY` is set; this server does not cap that spend. The rate limit and budget belong to the deployment.
+**Command.** `filingstrawl serve --issuer <url> --resource <url> --public-key-file <path> [--host H] [--port P] [--cache-dir D] [--index-dir D] [--query-embeddings-per-minute N]` serves the index. It exits 2, saying what to do, when there is no index, the key file is missing or unreadable as `RS256` or `ES256`, an issuer or resource is not an http(s) URL with a host and a usable port (https, unless the host is loopback), the key is not RSA of 2048 bits or more or P-256, or an option is missing. Like `search`, each `search` call embeds one query when `VOYAGE_API_KEY` is set; the server lets at most N of them through in any 60 seconds (default 60, per process, counted from the start) and answers the rest with a tool error before anything is spent. A request rate limit and a spend budget over time belong to the deployment.
 
-**Choices the owner may change** (the simplest defensible defaults): the authorization server is external and the server only verifies its tokens; verification uses a local public key, not a JWKS; one scope; `mcp` is the one new runtime dependency (with `pyjwt[crypto]`, which it already requires, declared directly because the server imports it; `starlette`, `uvicorn` and `mcp-types` also come through `mcp` and are imported directly, as the locked versions of all three come from `mcp`).
+**Choices the owner may change** (the simplest defensible defaults): the authorization server is external and the server only verifies its tokens; verification uses a local public key, not a JWKS; one scope; `mcp` is the SDK; the packages the code imports directly are declared directly (`pyjwt[crypto]`, `starlette`, `uvicorn`, `mcp-types`; `httpx2` for the tests).

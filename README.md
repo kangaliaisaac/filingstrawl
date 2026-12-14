@@ -88,7 +88,7 @@ uv run filingstrawl serve --issuer https://auth.example.com \
   --resource https://filings.example.com/mcp --public-key-file issuer.pem
 ```
 
-A token must be signed by that key, name the issuer, have `https://filings.example.com/mcp` as its audience, carry an `exp` and include the scope `filings:read`. See [spec.md](spec.md), section 11.
+A token must be signed by that key, name the issuer, have `https://filings.example.com/mcp` as its audience, carry an `exp` and include the scope `filings:read`. See [spec.md](spec.md), section 11. With `VOYAGE_API_KEY` set, each `search` call pays for one query embedding; the server lets 60 a minute through (`--query-embeddings-per-minute`) and answers the rest with an error.
 
 ## How not to use it
 
