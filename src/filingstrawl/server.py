@@ -29,6 +29,7 @@ from filingstrawl.tokens import JwtVerifier, TokenPolicy, auth_settings
 
 PROTOCOL_VERSION = "2026-07-28"
 MAX_K = 20
+MAX_QUERY = 2000
 DEFAULT_K = 5
 
 INSTRUCTIONS = (
@@ -163,12 +164,22 @@ def build_server(
 
     @server.tool(annotations=_READ_ONLY)
     def search(
-        query: Annotated[str, Field(min_length=1, description="A plain question.")],
+        query: Annotated[
+            str,
+            Field(
+                min_length=1,
+                max_length=MAX_QUERY,
+                description="A plain question.",
+            ),
+        ],
         filters: FiltersIn | None = None,
         k: Annotated[int, Field(ge=1, le=MAX_K)] = DEFAULT_K,
     ) -> SearchOut:
         """Find the passages of SEC filings that best answer a question, best first.
         Near-duplicates come back once. Each passage carries its citation."""
+        if not query.strip():
+            msg = "Send a question in words."
+            raise ToolError(msg)
         found = searcher.search(query, k, _filters(filters))
         return SearchOut(
             hits=[_hit(h) for h in found.hits], rankers=list(found.rankers)

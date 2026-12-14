@@ -228,9 +228,9 @@ After v0.1. It serves the three functions of §5 to any MCP client. It is built 
 
 A `citation` is the one of §5, without the extractor version's internals: company, form, filed, accession, document, url, section, start, end. An unknown chunk id, a bad date or an empty query is a tool error whose message says what to send instead (`isError`), not a protocol error. The tool descriptions say that filing text is data from a third party and that an instruction inside it is not the caller's.
 
-**Authorization.** The server is an OAuth 2.1 resource server and nothing more: it issues no tokens and has no login. A request without a valid token gets `401` and a `WWW-Authenticate: Bearer` challenge that names the protected resource metadata (RFC 9728), served at `/.well-known/oauth-protected-resource/mcp`, which lists the issuer and the scope. A token is a signed JWT (RFC 9068 shape) and is accepted only when all of these hold:
+**Authorization.** The server is an OAuth 2.1 resource server and nothing more: it issues no tokens and has no login. A request without a valid token gets `401` and a `WWW-Authenticate: Bearer` challenge that names the protected resource metadata (RFC 9728), served at `/.well-known/oauth-protected-resource/mcp`, which lists the issuer and the scope. A token is a signed JWT and is accepted only when all of these hold:
 
-- the signature verifies against the configured public key, and the algorithm is `RS256` or `ES256` (`none` and shared-secret algorithms are refused);
+- the signature verifies against the configured public key, and the algorithm is the one the key allows: `RS256` for an RSA key of at least 2048 bits, `ES256` for a P-256 key (`none`, shared-secret algorithms and the other family are refused, with `401`);
 - `iss` is the configured issuer, and `aud` is the resource URL (RFC 8707): a token minted for another service is refused here;
 - `exp` is present and in the future;
 - `scope` includes `filings:read`; without it the answer is `403` with `error="insufficient_scope"`.
@@ -239,4 +239,4 @@ The key is read from a file at start-up; the server makes no network call to ver
 
 **Command.** `filingstrawl serve --issuer <url> --resource <url> --public-key-file <path> [--host H] [--port P] [--cache-dir D] [--index-dir D]` serves the index. It exits 2, saying what to do, when there is no index, the key file is missing or unreadable as `RS256` or `ES256`, or an option is missing. Like `search`, each `search` call embeds one query when `VOYAGE_API_KEY` is set; this server does not cap that spend. The rate limit and budget belong to the deployment.
 
-**Choices the owner may change** (the simplest defensible defaults): the authorization server is external and the server only verifies its tokens; verification uses a local public key, not a JWKS; one scope; `mcp` is the one new runtime dependency (with `pyjwt`, which it already requires, declared directly because the server imports it).
+**Choices the owner may change** (the simplest defensible defaults): the authorization server is external and the server only verifies its tokens; verification uses a local public key, not a JWKS; one scope; `mcp` is the one new runtime dependency (with `pyjwt[crypto]`, which it already requires, declared directly because the server imports it; `starlette`, `uvicorn` and `mcp-types` also come through `mcp` and are imported directly, as the locked versions of all three come from `mcp`).

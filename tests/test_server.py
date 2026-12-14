@@ -92,9 +92,13 @@ async def test_search_refuses_k_above_the_limit_and_an_empty_query(
 ) -> None:
     too_many = await call(server, "search", {"query": "report", "k": 21})
     empty = await call(server, "search", {"query": ""})
+    blank = await call(server, "search", {"query": "  \n "})
+    huge = await call(server, "search", {"query": "x" * 2001})
 
     assert too_many.is_error
     assert empty.is_error
+    assert blank.is_error
+    assert huge.is_error
 
 
 @pytest.mark.anyio

@@ -23,10 +23,9 @@ Before any step: `./init.sh` syncs the environment, runs the gates and prints th
 | 08 | Retrieval eval in CI and the thin agent | 7, 8 | f21 to f23 | the eval gates `dev` in CI against the committed baseline with no network and reports `test`; the agent answers with valid citations or says `not in the corpus` |
 | 09 | Review | all | f24 | the README example runs as a test and shows the eval's numbers; spec and code agree |
 | 10 | Ship and write-up | 10 | f25 | `v0.1.0` is tagged and the write-up says what made retrieval better and by how much |
-
 | 12 | MCP server | 11 | f26 to f28 | an MCP client lists and calls `search`, `get_passage` and `list_filings` over Streamable HTTP; a request without a valid token is refused; `filingstrawl serve` starts only with auth configured |
 
-Card 12 comes after the release in the ship, secure and integrate phase (week 1). Its number is a guess until the board card has one.
+Card 12 comes after the release in the ship, secure and integrate phase (week 1).
 
 Later cards follow the release.
 

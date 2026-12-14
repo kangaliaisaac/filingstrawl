@@ -35,7 +35,7 @@ def public_pem(key: Key) -> str:
 
 SIGNING = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 OTHER = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-POLICY = TokenPolicy(public_pem(SIGNING), ISSUER, RESOURCE)
+POLICY = TokenPolicy(public_pem(SIGNING), ISSUER, RESOURCE, "RS256")
 
 
 def mint(key: Key = SIGNING, algorithm: str = "RS256", **overrides: object) -> str:
