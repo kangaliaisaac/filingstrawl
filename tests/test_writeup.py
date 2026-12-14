@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-from tables import scores_table
+from score_tables import scores_table
 
 ROOT = Path(__file__).parent.parent
 WRITEUP = (ROOT / "docs" / "writeup.md").read_text()

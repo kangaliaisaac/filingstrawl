@@ -18,7 +18,7 @@ import json
 import sys
 from pathlib import Path
 
-from tables import scores_table
+from score_tables import scores_table
 
 from filingstrawl.gate import baseline_from
 from filingstrawl.scoring import load_questions, summarise
