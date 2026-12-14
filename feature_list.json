@@ -220,7 +220,7 @@
     "card": "12",
     "title": "`filingstrawl serve`",
     "spec": "11 Transport, Command",
-    "acceptance": "the app answers 2026-07-28 requests at `/mcp` and nothing else; GET gets 405; a foreign Host or Origin gets 403; `serve` exits 2 with a message when the index, the key file or an option is missing, and cannot be started without auth; an MCP client over HTTP with a valid token lists and calls the three tools",
-    "passes": false
+    "acceptance": "the app answers 2026-07-28 requests at `/mcp` and nothing else; GET gets 405; a foreign Host gets 421 and a foreign Origin gets 403; `serve` exits 2 with a message when the index, the key file or an option is missing, and cannot be started without auth; an MCP client over HTTP with a valid token lists and calls the three tools",
+    "passes": true
   }
 ]

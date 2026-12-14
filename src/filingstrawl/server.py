@@ -1,14 +1,18 @@
 """The MCP server: the three functions of the search module as read-only tools."""
 
+from collections.abc import Callable
 from datetime import date
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from mcp.server import MCPServer
 from mcp.server.auth.provider import TokenVerifier
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.applications import Starlette
 
 from filingstrawl.edgar import Filing
 from filingstrawl.search import (
@@ -19,6 +23,7 @@ from filingstrawl.search import (
     SearchFilters,
     UnknownPassageError,
 )
+from filingstrawl.tokens import JwtVerifier, TokenPolicy, auth_settings
 
 MAX_K = 20
 DEFAULT_K = 5
@@ -184,3 +189,24 @@ def build_server(
         return FilingsOut(filings=[_filing(f) for f in found])
 
     return server
+
+
+def build_app(
+    searcher: Searcher, policy: TokenPolicy, now: Callable[[], float]
+) -> Starlette:
+    """The server as a web app, for any ASGI host: the endpoint is the resource URL's
+    path, every request needs a token that passes `policy`, and a Host or Origin other
+    than the resource URL's own is refused."""
+    server = build_server(
+        searcher, token_verifier=JwtVerifier(policy, now), auth=auth_settings(policy)
+    )
+    url = urlsplit(policy.resource)
+    return server.streamable_http_app(
+        streamable_http_path=url.path or "/",
+        stateless_http=True,
+        transport_security=TransportSecuritySettings(
+            allowed_hosts=[url.netloc],
+            allowed_origins=[f"{url.scheme}://{url.netloc}"],
+        ),
+        host=url.hostname or "127.0.0.1",
+    )

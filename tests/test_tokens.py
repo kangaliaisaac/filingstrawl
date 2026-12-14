@@ -3,57 +3,13 @@ from collections.abc import AsyncIterator
 import httpx2
 import jwt
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.asymmetric import ec
 from fakes import corpus
+from keys import ISSUER, NOW, OTHER, POLICY, RESOURCE, list_tools, mint, public_pem
 
 from filingstrawl.search import Searcher
 from filingstrawl.server import build_server
 from filingstrawl.tokens import JwtVerifier, TokenPolicy, auth_settings
-
-ISSUER = "https://auth.example.test"
-RESOURCE = "https://filings.example.test/mcp"
-NOW = 1_800_000_000.0
-
-
-type Key = rsa.RSAPrivateKey | ec.EllipticCurvePrivateKey
-
-
-def _private_pem(key: Key) -> str:
-    return key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption(),
-    ).decode()
-
-
-def _public_pem(key: Key) -> str:
-    return (
-        key.public_key()
-        .public_bytes(
-            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-        )
-        .decode()
-    )
-
-
-SIGNING = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-OTHER = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-POLICY = TokenPolicy(_public_pem(SIGNING), ISSUER, RESOURCE)
-
-
-def mint(key: Key = SIGNING, algorithm: str = "RS256", **overrides: object) -> str:
-    claims: dict[str, object] = {
-        "iss": ISSUER,
-        "aud": RESOURCE,
-        "exp": NOW + 600,
-        "sub": "analyst-1",
-        "client_id": "notebook",
-        "scope": "filings:read",
-    }
-    claims |= overrides
-    claims = {k: v for k, v in claims.items() if v is not None}
-    return jwt.encode(claims, _private_pem(key), algorithm=algorithm)
 
 
 @pytest.fixture
@@ -71,29 +27,6 @@ async def http() -> AsyncIterator[httpx2.AsyncClient]:
             transport=transport, base_url="https://filings.example.test"
         ) as client:
             yield client
-
-
-async def list_tools(client: httpx2.AsyncClient, token: str | None) -> httpx2.Response:
-    headers = {
-        "Accept": "application/json, text/event-stream",
-        "MCP-Protocol-Version": "2026-07-28",
-        "Mcp-Method": "tools/list",
-    }
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    body = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/list",
-        "params": {
-            "_meta": {
-                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-                "io.modelcontextprotocol/clientInfo": {"name": "t", "version": "1"},
-                "io.modelcontextprotocol/clientCapabilities": {},
-            }
-        },
-    }
-    return await client.post("/mcp", json=body, headers=headers)
 
 
 @pytest.mark.anyio
@@ -168,7 +101,7 @@ async def test_a_valid_token_reaches_the_tools(http: httpx2.AsyncClient) -> None
 @pytest.mark.anyio
 async def test_an_elliptic_curve_key_is_accepted() -> None:
     key = ec.generate_private_key(ec.SECP256R1())
-    policy = TokenPolicy(_public_pem(key), ISSUER, RESOURCE)
+    policy = TokenPolicy(public_pem(key), ISSUER, RESOURCE)
     token = mint(key, "ES256")
 
     accepted = await JwtVerifier(policy, lambda: NOW).verify_token(token)
