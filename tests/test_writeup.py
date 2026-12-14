@@ -13,6 +13,11 @@ from tables import scores_table
 ROOT = Path(__file__).parent.parent
 WRITEUP = (ROOT / "docs" / "writeup.md").read_text()
 SCORES = json.loads((ROOT / "evals" / "scores.json").read_text())
+ROWS = [
+    json.loads(line)
+    for line in (ROOT / "evals" / "questions.jsonl").read_text().splitlines()
+]
+SCORED = [r for r in ROWS if r["category"] != "unanswerable"]
 
 
 def all_scores(node: object) -> set[str]:
@@ -40,6 +45,27 @@ def score(config: str, split: str, metric: str, category: str | None = None) -> 
     node = SCORES[config][split]
     node = node["overall"] if category is None else node["by_category"][category]
     return f"{node[metric]:.3f}"
+
+
+def n_questions(split: str, category: str | None = None) -> int:
+    return sum(
+        1
+        for r in SCORED
+        if r["split"] == split and (category is None or r["category"] == category)
+    )
+
+
+def gained(split: str, category: str | None = None) -> int:
+    """How many questions the fused recall@10 gained over BM25's: the difference in
+    recall times the number of questions, which is a count of questions only because
+    each scored question has one evidence quote (tested below)."""
+    node = {c: SCORES[c][split] for c in ("bm25", "fused")}
+    if category is not None:
+        a, f = (node[c]["by_category"][category]["recall_10"] for c in node)
+    else:
+        a, f = (node[c]["overall"]["recall_10"] for c in node)
+    count: int = round((f - a) * n_questions(split, category))
+    return count
 
 
 def claims() -> list[str]:
@@ -72,9 +98,18 @@ def claims() -> list[str]:
         f"left recall@10 at {s(fc, 'dev', 'recall_10', rb)} "
         f"and lowered precision@5 from {s('fused', 'dev', 'precision_5', rb)} "
         f"to {s(fc, 'dev', 'precision_5', rb)}",
-        f"is {s('fused', 'test', 'recall_10', rb)}",
+        f"the {n_questions('test', rb)} on `test` are at "
+        f"{s('fused', 'test', 'recall_10', rb)}",
         f"the gain from {s(b, 'test', 'recall_10')} "
-        f"to {s('fused', 'test', 'recall_10')} is 3 questions",
+        f"to {s('fused', 'test', 'recall_10')} is {gained('test')} questions",
+        "On `dev`, adding them to BM25 took",
+        f"On the held-out `test` questions recall@10 went from "
+        f"{s(b, 'test', 'recall_10')}",
+        f"Figure questions went from {s(b, 'dev', 'recall_10', 'figure')}",
+        f"({n_questions('dev', 'section')} questions, so "
+        f"{gained('dev', 'section')} of them)",
+        f"({n_questions('test', 'section')} questions, so "
+        f"{'one' if gained('test', 'section') == 1 else gained('test', 'section')})",
     ]
 
 
@@ -86,50 +121,76 @@ def test_each_quoted_score_is_the_one_the_eval_gives_for_what_the_sentence_says(
 
 
 def test_boilerplate_recall_is_the_same_in_every_configuration() -> None:
-    values = {
-        score(config, "dev", "recall_10", "repeated boilerplate") for config in SCORES
-    }
+    dev = {score(c, "dev", "recall_10", "repeated boilerplate") for c in SCORES}
+    test = {score(c, "test", "recall_10", "repeated boilerplate") for c in SCORES}
 
-    assert values == {"0.333"}
+    assert dev == {"0.333"}
+    assert test == {"1.000"}
     assert (
         'recall@10 for "repeated boilerplate" (3 questions) is 0.333 in every'
         in WRITEUP
     )
 
 
-def test_the_counts_in_the_writeup_are_the_questions_and_filings_there_are() -> None:
-    rows = [
-        json.loads(line)
-        for line in (ROOT / "evals" / "questions.jsonl").read_text().splitlines()
-    ]
-    scored = Counter(r["split"] for r in rows if r["category"] != "unanswerable")
-    by_category = Counter((r["category"], r["split"]) for r in rows)
-    split = Counter(r["split"] for r in rows)
-    filings = len(json.loads((ROOT / "evals" / "corpus.json").read_text()))
-    quotes = Counter(
-        len(r["evidence"]) for r in rows if r["category"] != "unanswerable"
+def test_strong_categories_stay_at_full_recall_on_dev() -> None:
+    names = ("amendment", "material event", "late notice")
+    for config in ("bm25", "fused"):
+        assert {score(config, "dev", "recall_10", c) for c in names} == {"1.000"}
+    assert (
+        "(amendments, material events, late notices) stayed at 1.000 recall@10 on `dev`"
+        in WRITEUP
     )
-    boilerplate = by_category["repeated boilerplate", "dev"]
 
-    assert f"{len(rows)} questions written from {filings} real filings" in WRITEUP
+
+def test_citation_correctness_is_full_in_every_configuration_and_split() -> None:
+    every = {
+        score(config, split, "citation_correctness")
+        for config in SCORES
+        for split in ("dev", "test")
+    }
+
+    assert every == {"1.000"}
+    assert "Citation correctness is 1.000 in every configuration" in WRITEUP
+
+
+def test_collapsing_changes_no_recall_or_mrr_on_dev_and_raises_no_score() -> None:
+    for metric in ("recall_5", "recall_10", "mrr"):
+        assert score("fused", "dev", metric) == score("fused_collapsed", "dev", metric)
+    for split in ("dev", "test"):
+        for metric, was in SCORES["fused"][split]["overall"].items():
+            now = SCORES["fused_collapsed"][split]["overall"][metric]
+            assert now <= was + 1e-9, (split, metric)
+    assert "With embeddings fused, it does not raise any score" in WRITEUP
+
+
+def test_the_counts_in_the_writeup_are_the_questions_and_filings_there_are() -> None:
+    by_category = Counter((r["category"], r["split"]) for r in ROWS)
+    split = Counter(r["split"] for r in ROWS)
+    filings = len(json.loads((ROOT / "evals" / "corpus.json").read_text()))
+    none = sum(1 for r in ROWS if r["category"] == "unanswerable")
+    dev, test = n_questions("dev"), n_questions("test")
+    boilerplate = n_questions("dev", "repeated boilerplate")
+
+    assert f"{len(ROWS)} questions written from {filings} real filings" in WRITEUP
     assert f"{split['dev']} questions are for tuning" in WRITEUP
     assert f"{split['test']} were held out" in WRITEUP
-    assert (
-        f"{by_category['unanswerable', 'dev'] + by_category['unanswerable', 'test']}"
-        " questions have no answer" in WRITEUP.replace("Four", "4")
-    )
-    assert f"{sum(scored.values())} scored questions over {filings} filings" in WRITEUP
-    assert f"each question is 1 in {scored['test']} of the recall" in WRITEUP
-    assert f"({by_category['section', 'dev']} questions, so 3 of them)" in WRITEUP
-    assert f"({by_category['section', 'test']} questions, so one)" in WRITEUP
-    assert f"({by_category['figure', 'dev']} questions)" in WRITEUP
+    assert none == 4
+    assert "Four questions have no answer" in WRITEUP
+    assert f"the other {dev + test}: {dev} in `dev` and {test} in `test`" in WRITEUP
+    assert f"{dev + test} scored questions over {filings} filings" in WRITEUP
+    assert f"each question is 1 in {test} of the recall" in WRITEUP
+    assert f"({n_questions('dev', 'figure')} questions)" in WRITEUP
     assert f'"repeated boilerplate" ({boilerplate} questions)' in WRITEUP
-    assert f"the {by_category['repeated boilerplate', 'test']} on `test`" in WRITEUP
     assert f"for the {boilerplate} repeated-boilerplate questions" in WRITEUP
-    # "3 of 5" and "one" count questions only if each has a single evidence quote
-    assert set(quotes) <= {1, 2}
+    assert by_category["repeated boilerplate", "test"] == n_questions(
+        "test", "repeated boilerplate"
+    )
+
+
+def test_a_gain_counts_questions_only_if_each_scored_question_has_one_quote() -> None:
+    assert all(len(r["evidence"]) == 1 for r in SCORED if r["split"] == "test")
     assert all(
         len(r["evidence"]) == 1
-        for r in rows
-        if r["category"] in {"section", "repeated boilerplate"}
+        for r in SCORED
+        if r["category"] in {"section", "repeated boilerplate"} and r["split"] == "dev"
     )
