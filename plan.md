@@ -25,7 +25,7 @@ Before any step: `./init.sh` syncs the environment, runs the gates and prints th
 | 10 | Ship and write-up | 10 | f25 | `v0.1.0` is tagged and the write-up says what made retrieval better and by how much |
 | 12 | MCP server | 11 | f26 to f28 | an MCP client lists and calls `search`, `get_passage` and `list_filings` over Streamable HTTP; a request without a valid token is refused; `filingstrawl serve` starts only with auth configured |
 
-Card 12 comes after the release in the ship, secure and integrate phase (week 1).
+Card 12 merged before card 10's tag, so `v0.1.0` carries the MCP server; it was built in the ship, secure and integrate phase (week 1).
 
 Later cards follow the release.
 

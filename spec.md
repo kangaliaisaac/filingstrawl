@@ -214,7 +214,7 @@ tests/
 
 ## 11. The MCP server
 
-After v0.1. It serves the three functions of §5 to any MCP client. It is built with the official Python SDK (`mcp` 2.x, pinned below 3) on the MCP revision [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28). The server adds no ranking, filtering or text of its own.
+Ships in v0.1.0 (card 12 merged before the tag, so the release carries it). It serves the three functions of §5 to any MCP client. It is built with the official Python SDK (`mcp` 2.x, pinned below 3) on the MCP revision [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28). The server adds no ranking, filtering or text of its own.
 
 **Transport.** Streamable HTTP, one endpoint, the path of the resource URL (`/mcp` throughout this section), POST only. This revision has no protocol sessions and no GET stream, so every request stands alone: any process can answer it, and the server keeps no state between requests. A GET or DELETE gets `405` with `Allow: POST`. A request to the endpoint whose `MCP-Protocol-Version` is missing or is not `2026-07-28` gets `400`, before authentication: the SDK would otherwise serve it as a client of an earlier revision (a legacy GET stream), and this server speaks only this revision. Each request carries `MCP-Protocol-Version` and `Mcp-Method` headers that must match its body (the SDK enforces this, with `400` and error `-32020`). The protected-resource metadata path is not covered by the version check. The server binds to `127.0.0.1` unless told otherwise, and rejects a `Host` header that is not the resource URL's own (`421`) and an `Origin` header that is not its origin (`403`), against DNS rebinding.
 
