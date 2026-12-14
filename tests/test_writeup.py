@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from filingstrawl.gate import scores_table
+from tables import scores_table
 
 ROOT = Path(__file__).parent.parent
 WRITEUP = (ROOT / "docs" / "writeup.md").read_text()

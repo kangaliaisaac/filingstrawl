@@ -77,7 +77,10 @@ max-statements = 30
 [tool.mypy]
 strict = true
 python_version = "3.15"
+mypy_path = "evals"
 
 [tool.pytest.ini_options]
 addopts = "-q"
 testpaths = ["tests"]
+# evals/ holds scripts, not a package; tests import its table builder
+pythonpath = ["evals"]
