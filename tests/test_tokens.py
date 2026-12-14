@@ -56,7 +56,7 @@ async def test_the_resource_metadata_names_the_issuer_and_the_scope(
 
     assert response.status_code == 200
     metadata = response.json()
-    assert [u.rstrip("/") for u in metadata["authorization_servers"]] == [ISSUER]
+    assert metadata["authorization_servers"] == [ISSUER]
     assert metadata["scopes_supported"] == ["filings:read"]
 
 
@@ -150,3 +150,14 @@ def test_the_resource_url_is_written_as_a_client_sends_it(tmp_path: Path) -> Non
 
     assert policy.resource == "https://filings.example.test/mcp"
     assert policy.algorithm == "RS256"
+
+
+def test_the_issuer_is_kept_as_configured_because_iss_is_compared_exactly(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "key.pem"
+    path.write_text(POLICY.public_key)
+
+    policy = read_policy(path, "https://Auth.Example.com:443/tenant/", RESOURCE)
+
+    assert policy.issuer == "https://Auth.Example.com:443/tenant/"

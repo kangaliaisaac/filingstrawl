@@ -319,7 +319,7 @@ def _serve(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) ->
         embedder = embedder_from_env(environ)
         if embedder is not None:
             embedder = LimitedEmbedder(
-                embedder, args.query_embeddings_per_minute, time.time
+                embedder, args.query_embeddings_per_minute, time.monotonic
             )
         searcher = Searcher(index, embedder)
         searcher.check_embedder()
@@ -327,6 +327,7 @@ def _serve(args: argparse.Namespace, environ: Mapping[str, str], out: TextIO) ->
         _report(str(error))
         return 2
     out.write(f"serving {policy.resource} on {args.host}:{args.port}\n")
+    out.write(f"accepting tokens from {policy.issuer} for {policy.resource}\n")
     out.flush()
     uvicorn.run(build_app(searcher, policy, time.time), host=args.host, port=args.port)
     return 0

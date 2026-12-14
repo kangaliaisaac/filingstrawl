@@ -32,8 +32,9 @@ class InvalidPolicyError(ValueError):
 
 def read_policy(key_file: Path, issuer: str, resource: str) -> TokenPolicy:
     """The policy for these settings, or `InvalidPolicyError`."""
-    issuer = _checked_url("issuer", issuer)
-    resource = _checked_url("resource", resource)
+    _check_url("issuer", issuer)
+    _check_url("resource", resource)
+    resource = _normalised(resource)  # Host and Origin are compared as strings
     try:
         pem = key_file.read_text()
         key = load_pem_public_key(pem.encode())
@@ -48,10 +49,10 @@ def read_policy(key_file: Path, issuer: str, resource: str) -> TokenPolicy:
     raise InvalidPolicyError(msg)
 
 
-def _checked_url(name: str, url: str) -> str:
-    """The URL as a client sends it, or `InvalidPolicyError` if it cannot serve as
-    `name`: an http(s) URL with a host and a usable port, in clear text only on
-    loopback, since a bearer token travels with it."""
+def _check_url(name: str, url: str) -> None:
+    """Raises `InvalidPolicyError` if the URL cannot serve as `name`: an http(s) URL
+    with a host and a usable port, in clear text only on loopback, since a bearer
+    token travels with it."""
     parts = urlsplit(url)
     try:
         parts.port  # noqa: B018 - reading it raises on a bad port
@@ -64,7 +65,6 @@ def _checked_url(name: str, url: str) -> str:
     if parts.scheme == "http" and parts.hostname not in LOOPBACK:
         msg = f"the {name} must be https unless it is on loopback, not {url!r}"
         raise InvalidPolicyError(msg)
-    return _normalised(url)
 
 
 def _is_p256(key: ec.EllipticCurvePublicKey) -> bool:

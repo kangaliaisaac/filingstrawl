@@ -157,3 +157,16 @@ async def test_a_refused_query_embedding_is_a_tool_error_that_says_so() -> None:
     assert not first.is_error
     assert second.is_error
     assert "limit reached" in str(second.content)
+
+
+@pytest.mark.anyio
+async def test_an_embedding_service_failure_does_not_reach_the_caller() -> None:
+    inner = FakeEmbedder(dimension=2, broken=True)
+    index = corpus(TEXTS, vectors=[vec(1, 0), vec(0, 1), vec(1, 1)])
+    server = build_server(Searcher(index, inner))
+
+    result = await call(server, "search", {"query": "report"})
+
+    assert result.is_error
+    assert "service is down" not in str(result.content)
+    assert "try again" in str(result.content)

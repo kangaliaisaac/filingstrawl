@@ -10,6 +10,10 @@ WINDOW_SECONDS = 60.0
 DEFAULT_EMBEDDINGS_PER_MINUTE = 60
 
 
+class QueryLimitError(EmbeddingError):
+    """The per-minute limit on query embeddings was reached; safe to show a caller."""
+
+
 class LimitedEmbedder:
     """Passes everything to `inner`, but lets at most `per_minute` embedding calls
     through in any 60 seconds; the next one raises `EmbeddingError` before anything is
@@ -40,6 +44,6 @@ class LimitedEmbedder:
                     f"query embedding limit reached ({self._per_minute} a minute): "
                     "try again shortly"
                 )
-                raise EmbeddingError(msg)
+                raise QueryLimitError(msg)
             self._calls.append(now)
         return self._inner.embed(texts, input_type)

@@ -18,6 +18,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from filingstrawl.edgar import Filing
 from filingstrawl.embed import EmbeddingError
+from filingstrawl.limits import QueryLimitError
 from filingstrawl.search import (
     Citation,
     Hit,
@@ -183,8 +184,11 @@ def build_server(
             raise ToolError(msg)
         try:
             found = searcher.search(query, k, _filters(filters))
-        except EmbeddingError as error:
+        except QueryLimitError as error:
             raise ToolError(str(error)) from error
+        except EmbeddingError as error:  # the detail may name keys or models
+            msg = "The embedding service failed; try again shortly."
+            raise ToolError(msg) from error
         return SearchOut(
             hits=[_hit(h) for h in found.hits], rankers=list(found.rankers)
         )
