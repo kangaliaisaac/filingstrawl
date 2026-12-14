@@ -28,10 +28,14 @@ The work is the retrieval engine underneath, not the chat on top. It fetches fil
 - **Public data only.** The corpus is what EDGAR publishes. No licensed data and no keys in the repo; the fetcher follows the SEC's access rules.
 - **Functional core, imperative shell.** Ranking, chunking and scoring are pure; network, disk and clock sit at thin edges and are passed in.
 
+## After v0.1: an MCP server
+
+Other programs can reach the engine without importing it: an MCP server exposes `search`, `get_passage` and `list_filings` as read-only tools over Streamable HTTP, behind bearer-token auth. It adds no retrieval of its own; the passages, citations and eval numbers are the engine's. It answers questions of its callers; it does not hold their data, write anything, or run the agent.
+
 ## What it will not do in v0.1
 
 - Give investment advice, or compute financial figures. It finds passages; it does not analyse them.
-- Be a hosted service or a UI. v0.1 is a library with a thin agent; the MCP server and the deployment come after v0.1. The index is files, in v0.1 and in the deployed container. No database.
+- Be a hosted service or a UI. v0.1 is a library with a thin agent; the MCP server (spec section 11) and the deployment come after v0.1. The index is files, in v0.1 and in the deployed container. No database.
 - Cover every filing type. In scope:
   - periodic financials (10-K, 10-Q, 20-F, their amendments and the NT late notices)
   - material events (8-K, 6-K)

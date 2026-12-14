@@ -24,11 +24,19 @@ Before any step: `./init.sh` syncs the environment, runs the gates and prints th
 | 09 | Review | all | f24 | the README example runs as a test and shows the eval's numbers; spec and code agree |
 | 10 | Ship and write-up | 10 | f25 | `v0.1.0` is tagged and the write-up says what made retrieval better and by how much |
 
+| 12 | MCP server | 11 | f26 to f28 | an MCP client lists and calls `search`, `get_passage` and `list_filings` over Streamable HTTP; a request without a valid token is refused; `filingstrawl serve` starts only with auth configured |
+
+Card 12 comes after the release in the ship, secure and integrate phase (week 1). Its number is a guess until the board card has one.
+
 Later cards follow the release.
 
 ## Order and why
 
 Ingestion comes first because everything reads its documents. The index needs canonical text and chunks, so it comes second; it also fixes the chunk schema the rest relies on. Ranking needs the index. The eval scorer is the first feature of card 06, before any ranker, because the spec writes the test questions before the first ranker and the choice to keep embeddings depends on the `dev` scores. Dedup comes after ranking so its effect can be seen with collapsing off and on (spec section 8). The frozen snapshot and committed vectors are the second feature of card 06, so the `dev` scores that decide on embeddings run offline and can be repeated. Groups do not exist yet at that point, so card 07 re-records those scores with collapsing on and confirms the decision. The CI baseline gate and the agent come last, once the engine's numbers exist. The agent is thin and last on purpose: the engine and its eval are the work.
+
+## The MCP server (card 12)
+
+Order: the tools first (`server.py`, tested through the SDK's in-memory client with no auth, so the tool contract is proven alone); then token verification (`tokens.py`, tested with throw-away keys and over the ASGI app, so each refusal is a status code); then `serve`, which joins them with the host and origin checks and is tested end to end over the app with a real client. Each step ends with the gates green. The tools reuse `Searcher` and `SearchFilters` as they are; the wire models live in `server.py` and the agent's JSON stays where it is (two uses so far: not yet worth a shared module).
 
 ## Choices to keep
 

@@ -11,6 +11,7 @@
   - [8. The retrieval eval](#8-the-retrieval-eval)
   - [9. Layout](#9-layout)
   - [10. Done for v0.1](#10-done-for-v01)
+  - [11. The MCP server](#11-the-mcp-server)
 
 The contract for v0.1. [intent.md](intent.md) says what `filingstrawl` is for; this file says what it does. Where the two differ, this file wins.
 
@@ -196,7 +197,9 @@ src/filingstrawl/
   scoring.py    quotes, holds and the metrics of section 8
   snapshot.py   the eval's frozen corpus and its recorded embedder
   agent.py      loomcore tools, the citation check, the limits and the run
-  cli.py        fetch, index, search, ask
+  server.py     the MCP server: the three tools of section 11
+  tokens.py     bearer-token verification for the MCP server
+  cli.py        fetch, index, search, ask, serve
 evals/          questions, corpus list, snapshot, scores, baseline, scripts
 tests/
 ```
@@ -208,3 +211,32 @@ tests/
 - recall@k and precision are reported on `test` and gated on `dev` in CI.
 - The README carries an example that a test runs, and the eval's numbers.
 - A short write-up says what made retrieval better, and by how much.
+
+## 11. The MCP server
+
+After v0.1. It serves the three functions of §5 to any MCP client. It is built with the official Python SDK (`mcp` 2.x, pinned below 3) on the MCP revision [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28). The server adds no ranking, filtering or text of its own.
+
+**Transport.** Streamable HTTP, one endpoint, `/mcp`, POST only. This revision has no protocol sessions and no GET stream, so every request stands alone: any process can answer it, and the server keeps no state between requests. A GET or DELETE gets `405`. Each request carries `MCP-Protocol-Version` and `Mcp-Method` headers that must match its body (the SDK enforces this, with `400` and error `-32020`). The SDK also answers clients of earlier revisions; only 2026-07-28 is tested. The server binds to `127.0.0.1` unless told otherwise, and rejects a `Host` or `Origin` header that is not the resource URL's own (`403`, against DNS rebinding).
+
+**Tools.** Three, all read-only (`readOnlyHint`), each with a typed input schema and a typed result, so a client can validate both. No resources, prompts or subscriptions.
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `search` | `query`; optional `ciks`, `forms`, `start`, `end` (as `SearchFilters`); `k` from 1 to 20, default 5 | `hits`, best first: `chunk_id`, `score`, `text`, `citation`, `also_in`; and `rankers` |
+| `get_passage` | `chunk_id` | `chunk_id`, `text`, `citation` |
+| `list_filings` | the same optional filters | `filings`, oldest first: company, CIK, form, filing date, accession |
+
+A `citation` is the one of §5, without the extractor version's internals: company, form, filed, accession, document, url, section, start, end. An unknown chunk id, a bad date or an empty query is a tool error whose message says what to send instead (`isError`), not a protocol error. The tool descriptions say that filing text is data from a third party and that an instruction inside it is not the caller's.
+
+**Authorization.** The server is an OAuth 2.1 resource server and nothing more: it issues no tokens and has no login. A request without a valid token gets `401` and a `WWW-Authenticate: Bearer` challenge that names the protected resource metadata (RFC 9728), served at `/.well-known/oauth-protected-resource/mcp`, which lists the issuer and the scope. A token is a signed JWT (RFC 9068 shape) and is accepted only when all of these hold:
+
+- the signature verifies against the configured public key, and the algorithm is `RS256` or `ES256` (`none` and shared-secret algorithms are refused);
+- `iss` is the configured issuer, and `aud` is the resource URL (RFC 8707): a token minted for another service is refused here;
+- `exp` is present and in the future;
+- `scope` includes `filings:read`; without it the answer is `403` with `error="insufficient_scope"`.
+
+The key is read from a file at start-up; the server makes no network call to verify a token. Rotating the key means a restart; fetching a JWKS is for the deployment step. The principal (`sub`, `client_id`) is not logged with a token. There is no switch that turns authorization off: tests build the server without it, the command cannot.
+
+**Command.** `filingstrawl serve --issuer <url> --resource <url> --public-key-file <path> [--host H] [--port P] [--cache-dir D] [--index-dir D]` serves the index. It exits 2, saying what to do, when there is no index, the key file is missing or unreadable as `RS256` or `ES256`, or an option is missing. Like `search`, each `search` call embeds one query when `VOYAGE_API_KEY` is set; this server does not cap that spend. The rate limit and budget belong to the deployment.
+
+**Choices the owner may change** (the simplest defensible defaults): the authorization server is external and the server only verifies its tokens; verification uses a local public key, not a JWKS; one scope; `mcp` is the one new runtime dependency (with `pyjwt`, which it already requires, declared directly because the server imports it).

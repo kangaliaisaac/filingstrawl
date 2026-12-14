@@ -198,5 +198,29 @@
     "spec": "10",
     "acceptance": "v0.1.0 is tagged; the write-up says what made retrieval better and by how much",
     "passes": false
+  },
+  {
+    "id": "f26",
+    "card": "12",
+    "title": "MCP tools: search, get_passage, list_filings",
+    "spec": "11 Tools",
+    "acceptance": "through the SDK's in-memory client, `tools/list` shows exactly three read-only tools with typed input and output schemas; `search` returns the same hits, scores and citations as `Searcher.search`, `get_passage` and `list_filings` match `Searcher`; `k` above 20 and an empty query are refused; an unknown chunk id and a bad date are tool errors that say what to send",
+    "passes": false
+  },
+  {
+    "id": "f27",
+    "card": "12",
+    "title": "Bearer-token verification",
+    "spec": "11 Authorization",
+    "acceptance": "over the HTTP app, a request with no token gets 401 and a challenge naming the resource metadata, which is served and lists the issuer and scope; a token with a wrong signature, wrong algorithm, wrong issuer, wrong audience, no `exp` or an expired `exp` gets 401; a valid token without the `filings:read` scope gets 403 `insufficient_scope`; a valid token reaches the tools",
+    "passes": false
+  },
+  {
+    "id": "f28",
+    "card": "12",
+    "title": "`filingstrawl serve`",
+    "spec": "11 Transport, Command",
+    "acceptance": "the app answers 2026-07-28 requests at `/mcp` and nothing else; GET gets 405; a foreign Host or Origin gets 403; `serve` exits 2 with a message when the index, the key file or an option is missing, and cannot be started without auth; an MCP client over HTTP with a valid token lists and calls the three tools",
+    "passes": false
   }
 ]
