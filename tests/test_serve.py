@@ -108,6 +108,18 @@ async def test_the_endpoint_answers_posts_only(http: httpx2.AsyncClient) -> None
 
 
 @pytest.mark.anyio
+async def test_a_request_that_does_not_name_this_revision_is_refused(
+    http: httpx2.AsyncClient,
+) -> None:
+    auth = {"Authorization": f"Bearer {mint()}"}
+
+    assert (await http.get("/mcp", headers=auth)).status_code == 400
+    old = {**auth, "MCP-Protocol-Version": "2025-06-18"}
+    assert (await http.get("/mcp", headers=old)).status_code == 400
+    assert (await http.post("/mcp", headers=old, json={})).status_code == 400
+
+
+@pytest.mark.anyio
 async def test_a_foreign_host_or_origin_is_refused_before_anything_else(
     http: httpx2.AsyncClient,
 ) -> None:

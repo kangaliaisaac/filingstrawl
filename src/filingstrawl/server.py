@@ -13,6 +13,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.applications import Starlette
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from filingstrawl.edgar import Filing
 from filingstrawl.search import (
@@ -25,6 +27,7 @@ from filingstrawl.search import (
 )
 from filingstrawl.tokens import JwtVerifier, TokenPolicy, auth_settings
 
+PROTOCOL_VERSION = "2026-07-28"
 MAX_K = 20
 DEFAULT_K = 5
 
@@ -191,18 +194,42 @@ def build_server(
     return server
 
 
+class _ModernOnly:
+    """Refuses a request to the endpoint that does not name the revision this server
+    speaks, so a client of an earlier revision gets a plain error and the legacy GET
+    stream is never opened."""
+
+    def __init__(self, app: ASGIApp, path: str) -> None:
+        self.app = app
+        self.path = path
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"] == self.path:
+            headers = dict(scope["headers"])
+            if headers.get(b"mcp-protocol-version") != PROTOCOL_VERSION.encode():
+                reply = JSONResponse(
+                    {"error": f"Send MCP-Protocol-Version: {PROTOCOL_VERSION}."},
+                    status_code=400,
+                )
+                await reply(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 def build_app(
     searcher: Searcher, policy: TokenPolicy, now: Callable[[], float]
 ) -> Starlette:
     """The server as a web app, for any ASGI host: the endpoint is the resource URL's
     path, every request needs a token that passes `policy`, and a Host or Origin other
-    than the resource URL's own is refused."""
+    than the resource URL's own is refused, as is a request that does not name
+    revision 2026-07-28."""
     server = build_server(
         searcher, token_verifier=JwtVerifier(policy, now), auth=auth_settings(policy)
     )
     url = urlsplit(policy.resource)
-    return server.streamable_http_app(
-        streamable_http_path=url.path or "/",
+    path = url.path or "/"
+    app = server.streamable_http_app(
+        streamable_http_path=path,
         stateless_http=True,
         transport_security=TransportSecuritySettings(
             allowed_hosts=[url.netloc],
@@ -210,3 +237,5 @@ def build_app(
         ),
         host=url.hostname or "127.0.0.1",
     )
+    app.add_middleware(_ModernOnly, path=path)
+    return app
