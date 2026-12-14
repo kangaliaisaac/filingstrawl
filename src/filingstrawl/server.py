@@ -11,7 +11,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -135,6 +135,16 @@ class FiltersIn(_Wire):
     forms: list[str] | None = Field(None, description="Form codes such as 10-K.")
     start: date | None = Field(None, description="Earliest filing date, kept.")
     end: date | None = Field(None, description="Latest filing date, kept.")
+
+    @field_validator("ciks", "forms")
+    @classmethod
+    def _not_empty(cls, values: list[int] | list[str] | None) -> object:
+        # An empty list could mean "nothing matches" or "no filter"; refuse it
+        # rather than guess.
+        if values is not None and not values:
+            msg = "send at least one value, or leave the field out to not filter"
+            raise ValueError(msg)
+        return values
 
     def to_search_filters(self) -> SearchFilters:
         return SearchFilters(

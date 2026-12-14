@@ -226,7 +226,7 @@ Ships in v0.1.0 (card 12 merged before the tag, so the release carries it). It s
 | `get_passage` | `chunk_id` | `chunk_id`, `text`, `citation` |
 | `list_filings` | the same optional `filters` | `filings`, oldest first: company, CIK, form, filing date, accession |
 
-A `citation` is the one of §5, without the extractor version's internals: company, form, filed, accession, document, url, section, start, end. An unknown chunk id, a bad date or an empty query is a tool error whose message says what to send instead (`isError`), not a protocol error. The tool descriptions say that filing text is data from a third party and that an instruction inside it is not the caller's.
+A `citation` is the one of §5, without the extractor version's internals: company, form, filed, accession, document, url, section, start, end. A filter list is not empty: `ciks: []` or `forms: []` is a tool error that says to leave the field out or name at least one value, because an empty list could mean "match nothing" or "no filter" and the server will not guess (a field left out limits nothing). An unknown chunk id, a bad date or an empty query is a tool error whose message says what to send instead (`isError`), not a protocol error. The tool descriptions say that filing text is data from a third party and that an instruction inside it is not the caller's.
 
 **Authorization.** The server is an OAuth 2.1 resource server and nothing more: it issues no tokens and has no login. A request without a valid token gets `401` and a `WWW-Authenticate: Bearer` challenge that names the protected resource metadata (RFC 9728), served at `/.well-known/oauth-protected-resource/mcp`, which lists the issuer and the scope. A token is a signed JWT and is accepted only when all of these hold:
 
