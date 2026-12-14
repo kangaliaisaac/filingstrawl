@@ -102,7 +102,6 @@ def claims() -> list[str]:
         f"{s('fused', 'test', 'recall_10', rb)}",
         f"the gain from {s(b, 'test', 'recall_10')} "
         f"to {s('fused', 'test', 'recall_10')} is {gained('test')} questions",
-        "On `dev`, adding them to BM25 took",
         f"On the held-out `test` questions recall@10 went from "
         f"{s(b, 'test', 'recall_10')}",
         f"Figure questions went from {s(b, 'dev', 'recall_10', 'figure')}",
