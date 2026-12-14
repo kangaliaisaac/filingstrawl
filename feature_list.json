@@ -205,7 +205,7 @@
     "title": "MCP tools: search, get_passage, list_filings",
     "spec": "11 Tools",
     "acceptance": "through the SDK's in-memory client, `tools/list` shows exactly three read-only tools with typed input and output schemas; `search` returns the same hits, scores and citations as `Searcher.search`, `get_passage` and `list_filings` match `Searcher`; `k` above 20 and an empty query are refused; an unknown chunk id and a bad date are tool errors that say what to send",
-    "passes": false
+    "passes": true
   },
   {
     "id": "f27",

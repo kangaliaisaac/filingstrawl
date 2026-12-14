@@ -222,9 +222,9 @@ After v0.1. It serves the three functions of §5 to any MCP client. It is built 
 
 | Tool | Input | Result |
 | --- | --- | --- |
-| `search` | `query`; optional `ciks`, `forms`, `start`, `end` (as `SearchFilters`); `k` from 1 to 20, default 5 | `hits`, best first: `chunk_id`, `score`, `text`, `citation`, `also_in`; and `rankers` |
+| `search` | `query`; optional `filters` (an object with optional `ciks`, `forms`, `start`, `end`: a `SearchFilters`); `k` from 1 to 20, default 5 | `hits`, best first: `chunk_id`, `score`, `text`, `citation`, `also_in`; and `rankers` |
 | `get_passage` | `chunk_id` | `chunk_id`, `text`, `citation` |
-| `list_filings` | the same optional filters | `filings`, oldest first: company, CIK, form, filing date, accession |
+| `list_filings` | the same optional `filters` | `filings`, oldest first: company, CIK, form, filing date, accession |
 
 A `citation` is the one of §5, without the extractor version's internals: company, form, filed, accession, document, url, section, start, end. An unknown chunk id, a bad date or an empty query is a tool error whose message says what to send instead (`isError`), not a protocol error. The tool descriptions say that filing text is data from a third party and that an instruction inside it is not the caller's.
 
