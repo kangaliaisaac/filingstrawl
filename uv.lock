@@ -221,6 +221,7 @@ source = { editable = "." }
 dependencies = [
     { name = "loomcore", extra = ["anthropic"] },
     { name = "mcp" },
+    { name = "pyjwt", extra = ["crypto"] },
 ]
 
 [package.dev-dependencies]
@@ -234,6 +235,7 @@ dev = [
 requires-dist = [
     { name = "loomcore", extras = ["anthropic"], git = "https://github.com/kangaliaisaac/loomcore.git?rev=v0.1.0" },
     { name = "mcp", specifier = ">=2.3,<3" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10" },
 ]
 
 [package.metadata.requires-dev]

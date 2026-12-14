@@ -10,6 +10,7 @@ authors = [{ name = "Kang'alia Nyamu", email = "17615243+kangaliaisaac@users.nor
 dependencies = [
     "loomcore[anthropic]",
     "mcp>=2.3,<3",
+    "pyjwt[crypto]>=2.10",
 ]
 
 [project.scripts]
