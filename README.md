@@ -5,12 +5,13 @@ A Python library that answers questions about public company filings and shows w
 - [`filingstrawl`](#filingstrawl)
   - [What it is](#what-it-is)
   - [How to use it](#how-to-use-it)
+  - [How well it retrieves](#how-well-it-retrieves)
   - [How not to use it](#how-not-to-use-it)
   - [Design](#design)
   - [References](#references)
   - [Licence](#licence)
 
-**Status: v0.1 in review.** Fetching, indexing, ranking with duplicate collapsing, the retrieval eval in CI and a thin answering agent work; the release is not tagged yet.
+**Status: v0.1.** Fetching, indexing, ranking with duplicate collapsing, the retrieval eval in CI and a thin answering agent work. It needs Python 3.15 or later, and it is not on PyPI: install it from the `v0.1.0` tag on GitHub, which builds from source. What made retrieval better, and by how much, is in [docs/writeup.md](docs/writeup.md); changes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## What it is
 
@@ -19,6 +20,12 @@ You ask a question in plain language; `filingstrawl` returns ranked passages fro
 Amendments (`/A`) and late-filing notices (`NT 10-K`, `NT 10-Q`) are first-class: they are fetched, indexed and findable as their own kinds of document.
 
 ## How to use it
+
+Install it from the tag (`loomcore`, the agent harness it depends on, is installed from its own tag the same way, and `pip` or `uv pip` both work):
+
+```bash
+pip install "filingstrawl @ git+https://github.com/kangaliaisaac/filingstrawl@v0.1.0"
+```
 
 Set a User-Agent that names you and a contact address (the SEC requires it), then fetch the filings you want; documents are cached under `.filingstrawl/` and never fetched twice:
 
@@ -102,6 +109,7 @@ A token must be signed by that key, name the issuer, have `https://filings.examp
 
 - [intent.md](intent.md): what it is for and what it will not do.
 - [spec.md](spec.md): the contract for v0.1.
+- [docs/writeup.md](docs/writeup.md): what made retrieval better and by how much.
 - [evals/questions.jsonl](evals/questions.jsonl): 60 labelled questions, 40 for tuning and 20 held out, each with quotes from the filing that answer it.
 
 ## References

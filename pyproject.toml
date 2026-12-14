@@ -1,6 +1,6 @@
 [project]
 name = "filingstrawl"
-version = "0.0.0"
+version = "0.1.0"
 description = "A retrieval engine over public SEC filings: ranked passages with citations, collapsed near-duplicates and a measured eval."
 readme = "README.md"
 license = "MIT"
@@ -8,7 +8,8 @@ license-files = ["LICENSE"]
 requires-python = ">=3.15"
 authors = [{ name = "Kang'alia Nyamu", email = "17615243+kangaliaisaac@users.noreply.github.com" }]
 dependencies = [
-    "loomcore[anthropic]",
+    # a direct reference, so `pip install` of the tag finds it (there is no PyPI release)
+    "loomcore[anthropic] @ git+https://github.com/kangaliaisaac/loomcore.git@v0.1.0",
     "mcp>=2.3,<3",
     "mcp-types",
     "pyjwt[crypto]>=2.10",
@@ -30,6 +31,9 @@ dev = [
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/filingstrawl"]
@@ -77,6 +81,3 @@ python_version = "3.15"
 [tool.pytest.ini_options]
 addopts = "-q"
 testpaths = ["tests"]
-
-[tool.uv.sources]
-loomcore = { git = "https://github.com/kangaliaisaac/loomcore.git", rev = "v0.1.0" }
